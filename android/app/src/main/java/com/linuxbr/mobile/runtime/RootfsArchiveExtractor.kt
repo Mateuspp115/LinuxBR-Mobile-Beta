@@ -1,12 +1,13 @@
 package com.linuxbr.mobile.runtime
 
-import android.system.Os
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
@@ -119,7 +120,7 @@ class RootfsArchiveExtractor(
                     val linkTarget = tarString(header, 157, 100)
                     validateLink(root, target, name, linkTarget)
                     target.parentFile?.mkdirs()
-                    runCatching { Os.symlink(linkTarget, target.absolutePath) }.onFailure {
+                    runCatching { Files.createSymbolicLink(target.toPath(), Paths.get(linkTarget)) }.onFailure {
                         warnings += "Não foi possível restaurar symlink $name: ${it.message}"
                     }
                 }
@@ -146,10 +147,11 @@ class RootfsArchiveExtractor(
     }
 
     private fun validateLink(root: File, target: File, name: String, link: String) {
-        require(link.isNotBlank() && !link.startsWith('/')) { "Symlink inseguro: $name" }
+        require(link.isNotBlank()) { "Symlink inseguro: $name" }
         val rootPath = root.canonicalFile
-        val resolved = File(target.parentFile, link).canonicalFile
-        require(resolved.path == rootPath.path || resolved.path.startsWith(rootPath.path + File.separator)) { "Symlink fora do rootfs: $name" }
+        val resolved = if (link.startsWith('/')) File(rootPath, link.removePrefix("/")) else File(target.parentFile, link)
+        val canonical = resolved.canonicalFile
+        require(canonical.path == rootPath.path || canonical.path.startsWith(rootPath.path + File.separator)) { "Symlink fora do rootfs: $name" }
     }
 
     private fun copyBounded(input: InputStream, output: FileOutputStream, current: Long, name: String, sourceBytes: Long, progress: (RootfsExtractionProgress) -> Unit): Long {

@@ -10,6 +10,9 @@ import java.util.UUID
 
 class TerminalSessionManager {
     data class Session(val id: String, val label: String, val process: Process, val writer: OutputStreamWriter, val reader: BufferedReader, val environmentConfigured: Boolean)
+    data class CommandResult(val output: String, val exitCode: Int?, val timedOut: Boolean) {
+        val succeeded: Boolean get() = !timedOut && exitCode == 0
+    }
 
     companion object {
         fun smokePassed(processAlive: Boolean, output: String): Boolean = processAlive && output.contains("__LINUXBR_READY__") && output.contains("/home/linuxbr") && output.contains("/bin/sh")
@@ -19,14 +22,27 @@ class TerminalSessionManager {
             "PATH" to "/usr/local/bin:/usr/bin:/bin",
             "LANG" to "C.UTF-8",
         )
+
+        fun exitCodeFrom(output: String): Int? = Regex("__LINUXBR_EXIT__:(\\d+)").find(output)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
     private val sessions = LinkedHashMap<String, Session>()
 
-    suspend fun createSession(rootfs: File? = null, proot: File? = null): Session = withContext(Dispatchers.IO) {
+    suspend fun createSession(rootfs: File? = null, proot: File? = null, bindMounts: Map<String, String> = emptyMap()): Session = withContext(Dispatchers.IO) {
         val linuxReady = rootfs?.isDirectory == true && proot?.isFile == true && proot.canExecute()
         val command = if (linuxReady) {
-            arrayOf(proot!!.absolutePath, "-0", "-r", rootfs!!.absolutePath, "/bin/sh")
+            buildList {
+                add(proot!!.absolutePath)
+                add("-0")
+                add("-r")
+                add(rootfs!!.absolutePath)
+                bindMounts.forEach { (host, guest) ->
+                    require(File(host).isDirectory && guest.startsWith('/') && !guest.contains("..")) { "Bind mount inválido" }
+                    add("-b")
+                    add("$host:$guest")
+                }
+                add("/bin/sh")
+            }.toTypedArray()
         } else {
             arrayOf("sh")
         }
@@ -68,6 +84,21 @@ class TerminalSessionManager {
             if (session.reader.ready()) output.append(session.reader.readLine()).append('\n') else break
         }
         output.toString().ifBlank { "Comando enviado. O processo continua em execução." }
+    }
+
+    suspend fun executeAndWait(session: Session, command: String, timeoutMillis: Long = 300_000L): CommandResult = withContext(Dispatchers.IO) {
+        val marker = "__LINUXBR_EXIT__"
+        session.writer.append("{\n").append(command).append("\n}; __linuxbr_status=\$?; printf '").append(marker).append(":%s\\n' \"\$__linuxbr_status\"\n").flush()
+        val output = StringBuilder()
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            if (session.reader.ready()) {
+                output.append(session.reader.readLine()).append('\n')
+                if (output.contains(marker)) break
+            } else Thread.sleep(40L)
+        }
+        val text = output.toString()
+        CommandResult(text, exitCodeFrom(text), !text.contains(marker))
     }
 
     fun close(session: Session) {

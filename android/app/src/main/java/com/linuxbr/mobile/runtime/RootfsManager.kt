@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.nio.file.Files
 import java.util.Properties
 import java.util.UUID
 
@@ -32,6 +33,7 @@ class RootfsManager(private val context: Context) {
         source: File,
         architecture: String,
         expectedSha256: String? = null,
+        beforeActivation: () -> Unit = {},
         onProgress: (RootfsExtractionProgress) -> Unit = {},
     ): RootfsInstallResult = withContext(Dispatchers.IO) {
         if (!id.matches(Regex("[a-zA-Z0-9._-]{1,48}"))) return@withContext RootfsInstallResult.Failure("Identificador de distribuição inválido")
@@ -51,6 +53,7 @@ class RootfsManager(private val context: Context) {
             writeMetadata(staging, id, architecture, actualHash)
             if (rollback.exists()) rollback.deleteRecursively()
             if (destination.exists() && !destination.renameTo(rollback)) error("Não foi possível preparar rollback")
+            beforeActivation()
             if (!staging.renameTo(destination)) {
                 rollback.takeIf { it.exists() }?.renameTo(destination)
                 error("Não foi possível concluir a instalação")
@@ -85,14 +88,25 @@ class RootfsManager(private val context: Context) {
     fun recover(id: String): Boolean {
         val rollback = File(base, ".rollback-$id")
         val destination = File(base, id)
+        return restoreRollback(destination, rollback)
+    }
+
+    companion object {
+        fun restoreRollback(destination: File, rollback: File): Boolean {
         if (!rollback.isDirectory) return false
         destination.deleteRecursively()
         return rollback.renameTo(destination)
+        }
     }
 
     private fun validateLayout(rootfs: File) {
-        val hasShell = File(rootfs, "bin/sh").exists() || File(rootfs, "usr/bin/sh").exists()
+        val hasShell = rootfsEntry(rootfs, "bin/sh") || rootfsEntry(rootfs, "usr/bin/sh")
         require(hasShell && File(rootfs, "etc").isDirectory && File(rootfs, "usr").isDirectory) { "O arquivo extraído não possui layout de rootfs Linux válido" }
+    }
+
+    private fun rootfsEntry(rootfs: File, path: String): Boolean {
+        val entry = File(rootfs, path)
+        return entry.exists() || runCatching { Files.isSymbolicLink(entry.toPath()) }.getOrDefault(false)
     }
 
     private fun writeMetadata(rootfs: File, id: String, architecture: String, checksum: String) {

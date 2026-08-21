@@ -1,6 +1,8 @@
 package com.linuxbr.mobile.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -15,7 +17,9 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import com.linuxbr.mobile.R
 import com.linuxbr.mobile.data.LinuxCatalog
@@ -31,6 +35,18 @@ import com.linuxbr.mobile.runtime.ProotInstallResult
 import com.linuxbr.mobile.runtime.ProotRuntimeManager
 import com.linuxbr.mobile.runtime.RootfsInstallResult
 import com.linuxbr.mobile.runtime.RootfsManager
+import com.linuxbr.mobile.runtime.SharedStorageBridge
+import com.linuxbr.mobile.runtime.DesktopEnvironment
+import com.linuxbr.mobile.runtime.LinuxPackageManager
+import com.linuxbr.mobile.runtime.CompatibilityRuntime
+import com.linuxbr.mobile.runtime.CompatibilityRuntimeManager
+import com.linuxbr.mobile.runtime.TermuxX11Manager
+import com.linuxbr.mobile.runtime.GraphicsRuntimeManager
+import com.linuxbr.mobile.runtime.AndroidLinuxBridge
+import com.linuxbr.mobile.runtime.RootfsBackupManager
+import com.linuxbr.mobile.runtime.RootfsBackupResult
+import com.linuxbr.mobile.runtime.PerformanceMonitor
+import com.linuxbr.mobile.runtime.FpsMonitor
 import com.linuxbr.mobile.terminal.TerminalSessionManager
 import kotlinx.coroutines.launch
 import java.io.File
@@ -44,6 +60,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var terminalManager: TerminalSessionManager
     private lateinit var rootfsManager: RootfsManager
     private lateinit var prootRuntimeManager: ProotRuntimeManager
+    private lateinit var sharedStorageBridge: SharedStorageBridge
+    private lateinit var linuxPackageManager: LinuxPackageManager
+    private lateinit var compatibilityRuntimeManager: CompatibilityRuntimeManager
+    private lateinit var termuxX11Manager: TermuxX11Manager
+    private lateinit var graphicsRuntimeManager: GraphicsRuntimeManager
+    private lateinit var androidLinuxBridge: AndroidLinuxBridge
+    private lateinit var rootfsBackupManager: RootfsBackupManager
+    private lateinit var performanceMonitor: PerformanceMonitor
+    private val fpsMonitor = FpsMonitor()
     private var terminalSession: TerminalSessionManager.Session? = null
     private var selectedDistribution: LinuxDistribution? = null
     private var importInspection: RootfsInspection? = null
@@ -67,9 +92,27 @@ class MainActivity : AppCompatActivity() {
         terminalManager = TerminalSessionManager()
         rootfsManager = RootfsManager(this)
         prootRuntimeManager = ProotRuntimeManager(this)
+        sharedStorageBridge = SharedStorageBridge(this)
+        linuxPackageManager = LinuxPackageManager(terminalManager)
+        compatibilityRuntimeManager = CompatibilityRuntimeManager(terminalManager, this)
+        termuxX11Manager = TermuxX11Manager(this)
+        graphicsRuntimeManager = GraphicsRuntimeManager()
+        androidLinuxBridge = AndroidLinuxBridge(this, sharedStorageBridge.sourceDirectory())
+        rootfsBackupManager = RootfsBackupManager(this, rootfsManager)
+        performanceMonitor = PerformanceMonitor(this)
         diagnostics = DeviceDiagnosticsReader.read(this)
         selectedDistribution = getPreferences(MODE_PRIVATE).getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
         if (getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false)) showDashboard() else showWelcome()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        fpsMonitor.start()
+    }
+
+    override fun onPause() {
+        fpsMonitor.stop()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -335,6 +378,27 @@ class MainActivity : AppCompatActivity() {
             box.addView(source, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(10), 0, 0) })
         }
         content.addView(text("Os binários de drivers não são empacotados no APK. A compatibilidade real depende do modelo da GPU, Android, firmware e backend disponível.", 13f, warning).apply { setPadding(0, dp(4), 0, dp(10)) })
+        action("Instalar Mesa e ferramentas Vulkan no Linux", {
+            lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Instale PRoot e uma distribuição antes.", android.widget.Toast.LENGTH_LONG).show()
+                else {
+                    val profile = graphicsRuntimeManager.recommend(diagnostics)
+                    android.widget.Toast.makeText(this@MainActivity, graphicsRuntimeManager.install(session, profile, terminalManager).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }, true)
+        action("Validar OpenGL e Vulkan instalados", {
+            lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
+                else {
+                    val profile = graphicsRuntimeManager.recommend(diagnostics)
+                    val probe = graphicsRuntimeManager.probe(session, profile, terminalManager)
+                    android.widget.Toast.makeText(this@MainActivity, "${probe.diagnosis}\n${probe.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
         addBack { showDownloads() }
         setContentView(view)
     }
@@ -376,6 +440,163 @@ class MainActivity : AppCompatActivity() {
             getPreferences(MODE_PRIVATE).edit().putString("backend", backend.selectedItem?.toString()).putString("desktop", desktop.selectedItem?.toString()).putString("architecture", arch.selectedItem?.toString()).apply()
             android.widget.Toast.makeText(this, "Configuração salva", android.widget.Toast.LENGTH_SHORT).show()
         }, true)
+        action("Instalar desktop selecionado no Linux", {
+            val selected = desktopEnvironment(desktop.selectedItem?.toString())
+            if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
+            else lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Instale PRoot e uma distribuição antes.", android.widget.Toast.LENGTH_LONG).show()
+                else android.widget.Toast.makeText(this@MainActivity, linuxPackageManager.installDesktop(session, selected).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
+            }
+        })
+        action("Abrir Termux:X11", {
+            if (!termuxX11Manager.launch()) openExternal(TermuxX11Manager.RELEASE_URL)
+        })
+        action("Inicializar e validar display Termux:X11", {
+            if (!termuxX11Manager.isInstalled()) {
+                openExternal(TermuxX11Manager.RELEASE_URL)
+            } else lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
+                else {
+                    val result = termuxX11Manager.bootstrapAndValidate(session, terminalManager)
+                    android.widget.Toast.makeText(this@MainActivity, if (termuxX11Manager.displayReady(result)) "Display X11 disponível." else "Display X11 não validado: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        action("Iniciar desktop selecionado no display :0", {
+            val selected = desktopEnvironment(desktop.selectedItem?.toString())
+            if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
+            else lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
+                else android.widget.Toast.makeText(this@MainActivity, linuxPackageManager.startDesktop(session, selected).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
+            }
+        })
+        action("Validar desktop selecionado", {
+            val selected = desktopEnvironment(desktop.selectedItem?.toString())
+            if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
+            else lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
+                else {
+                    val result = linuxPackageManager.validateDesktopSession(session, selected)
+                    android.widget.Toast.makeText(this@MainActivity, if (result.succeeded) "Desktop e socket X11 validados." else "Desktop não validado: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        action("Instalar runtime de compatibilidade selecionado", {
+            val runtime = compatibilityRuntime(arch.selectedItem?.toString())
+            when {
+                runtime == null -> android.widget.Toast.makeText(this, "Selecione Box64, FEX ou Box86.", android.widget.Toast.LENGTH_SHORT).show()
+                !CompatibilityRuntimeManager.isSupported(runtime, diagnostics.abi) -> android.widget.Toast.makeText(this, "$runtime não é suportado pela ABI ${diagnostics.abi}.", android.widget.Toast.LENGTH_LONG).show()
+                else -> lifecycleScope.launch {
+                    val session = ensureLinuxSession()
+                    if (session == null) android.widget.Toast.makeText(this@MainActivity, "Instale PRoot e uma distribuição antes.", android.widget.Toast.LENGTH_LONG).show()
+                    else android.widget.Toast.makeText(this@MainActivity, compatibilityRuntimeManager.install(session, runtime, diagnostics.abi).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        action("Validar runtime de compatibilidade selecionado", {
+            val runtime = compatibilityRuntime(arch.selectedItem?.toString())
+            when {
+                runtime == null -> android.widget.Toast.makeText(this, "Selecione Box64, FEX ou Box86.", android.widget.Toast.LENGTH_SHORT).show()
+                !CompatibilityRuntimeManager.isSupported(runtime, diagnostics.abi) -> android.widget.Toast.makeText(this, "$runtime não é suportado pela ABI ${diagnostics.abi}.", android.widget.Toast.LENGTH_LONG).show()
+                else -> lifecycleScope.launch {
+                    val session = ensureLinuxSession()
+                    if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
+                    else {
+                        val probe = compatibilityRuntimeManager.probe(session, runtime)
+                        android.widget.Toast.makeText(this@MainActivity, "${probe.diagnosis}\n${probe.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        })
+        action("Enviar clipboard Android ao Linux", {
+            val copied = androidLinuxBridge.exportAndroidClipboard()
+            android.widget.Toast.makeText(this, if (copied) "Clipboard salvo em /mnt/shared/.linuxbr/clipboard.txt" else "Nenhum texto no clipboard Android.", android.widget.Toast.LENGTH_LONG).show()
+        })
+        action("Trazer clipboard Linux ao Android", {
+            val copied = androidLinuxBridge.importLinuxClipboard()
+            android.widget.Toast.makeText(this, if (copied) "Clipboard Linux copiado para Android." else "Arquivo de clipboard Linux não encontrado.", android.widget.Toast.LENGTH_LONG).show()
+        })
+        action("Enviar comando Android → Linux", {
+            val commandInput = EditText(this).apply { hint = "Ex.: uname -a"; minLines = 3 }
+            AlertDialog.Builder(this)
+                .setTitle("Ponte Android → Linux")
+                .setMessage("O comando será registrado na fila local e executado na sessão PRoot ativa.")
+                .setView(commandInput)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Executar") { _, _ ->
+                    val command = commandInput.text.toString()
+                    lifecycleScope.launch {
+                        val session = ensureLinuxSession()
+                        if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
+                        else runCatching { androidLinuxBridge.sendCommand(session, terminalManager, command) }
+                            .onSuccess { result -> android.widget.Toast.makeText(this@MainActivity, "Comando finalizado (${result.exitCode}).\n${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show() }
+                            .onFailure { error -> android.widget.Toast.makeText(this@MainActivity, error.message ?: "Falha na ponte de input.", android.widget.Toast.LENGTH_LONG).show() }
+                    }
+                }.show()
+        })
+        action("Testar ponte Android → Linux", {
+            lifecycleScope.launch {
+                val session = ensureLinuxSession()
+                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão PRoot pronta.", android.widget.Toast.LENGTH_LONG).show()
+                else {
+                    val result = androidLinuxBridge.smokeTest(session, terminalManager)
+                    android.widget.Toast.makeText(this@MainActivity, if (AndroidLinuxBridge.smokePassed(result)) "Ponte Android → Linux validada." else "Ponte falhou: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        action("Gravar 5 segundos de microfone para Linux", {
+            if (!androidLinuxBridge.hasMicrophonePermission()) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 904)
+                android.widget.Toast.makeText(this, "Conceda a permissão e toque novamente para gravar.", android.widget.Toast.LENGTH_LONG).show()
+            } else lifecycleScope.launch {
+                val result = androidLinuxBridge.recordWav()
+                android.widget.Toast.makeText(this@MainActivity, result.fold({ "Áudio disponível em /mnt/shared/.linuxbr/microphone.wav" }, { it.message ?: "Falha ao gravar áudio" }), android.widget.Toast.LENGTH_LONG).show()
+            }
+        })
+        action("Criar backup da distribuição selecionada", {
+            val distribution = selectedDistribution
+            if (distribution == null) android.widget.Toast.makeText(this, "Selecione uma distribuição primeiro.", android.widget.Toast.LENGTH_SHORT).show()
+            else lifecycleScope.launch {
+                when (val result = rootfsBackupManager.backup(distribution.id)) {
+                    is RootfsBackupResult.Success -> android.widget.Toast.makeText(this@MainActivity, "Backup criado: ${result.backup.archive.name}", android.widget.Toast.LENGTH_LONG).show()
+                    is RootfsBackupResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        action("Restaurar backup mais recente", {
+            val distribution = selectedDistribution
+            val backup = distribution?.let { rootfsBackupManager.list(it.id).firstOrNull() }
+            if (distribution == null || backup == null) android.widget.Toast.makeText(this, "Nenhum backup disponível para a distribuição selecionada.", android.widget.Toast.LENGTH_LONG).show()
+            else lifecycleScope.launch {
+                when (val result = rootfsBackupManager.restore(backup, distribution.architecture)) {
+                    is RootfsInstallResult.Success -> android.widget.Toast.makeText(this@MainActivity, "Backup restaurado com ${result.extraction.files} arquivos.", android.widget.Toast.LENGTH_LONG).show()
+                    is RootfsInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        action("Recuperar rollback pendente", {
+            val distribution = selectedDistribution
+            if (distribution == null) android.widget.Toast.makeText(this, "Selecione uma distribuição primeiro.", android.widget.Toast.LENGTH_SHORT).show()
+            else {
+                val recovered = rootfsBackupManager.recover(distribution.id)
+                android.widget.Toast.makeText(this, if (recovered) "Rollback recuperado com êxito." else "Não há rollback pendente para recuperar.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        })
+        action("Diagnóstico de performance", {
+            lifecycleScope.launch {
+                val snapshot = performanceMonitor.snapshot(terminalSession)
+                val cpu = snapshot.cpuLoadPercent?.let { "CPU: ${"%.1f".format(it)}%" } ?: "CPU: indisponível"
+                val mem = "RAM: ${snapshot.memoryUsedMb}/${snapshot.memoryTotalMb} MB"
+                val session = if (snapshot.sessionAlive) "Sessão: ${snapshot.sessionLabel}" else "Sessão: inativa"
+                val uptime = "Uptime: ${snapshot.uptimeSeconds}s"
+                val fps = "UI FPS: ${"%.1f".format(fpsMonitor.fps())}"
+                android.widget.Toast.makeText(this@MainActivity, "$cpu  $mem\n$session  $uptime\n$fps", android.widget.Toast.LENGTH_LONG).show()
+            }
+        })
         action("Abrir terminal", { showTerminal() })
         addBack { showCatalog() }
         setContentView(view)
@@ -480,6 +701,33 @@ class MainActivity : AppCompatActivity() {
         return destination
     }
 
+    private fun desktopEnvironment(value: String?): DesktopEnvironment? = when (value) {
+        "XFCE" -> DesktopEnvironment.XFCE
+        "LXQt" -> DesktopEnvironment.LXQT
+        "Openbox" -> DesktopEnvironment.OPENBOX
+        else -> null
+    }
+
+    private fun compatibilityRuntime(value: String?): CompatibilityRuntime? = when (value) {
+        "Box64 opcional" -> CompatibilityRuntime.BOX64
+        "FEX opcional" -> CompatibilityRuntime.FEX
+        "Box86 opcional" -> CompatibilityRuntime.BOX86
+        else -> null
+    }
+
+    private suspend fun ensureLinuxSession(): TerminalSessionManager.Session? {
+        terminalSession?.takeIf { it.environmentConfigured && it.process.isAlive }?.let { return it }
+        val rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory } ?: return null
+        val session = terminalManager.createSession(
+            rootfs = rootfs,
+            proot = prootRuntimeManager.installed()?.binary,
+            bindMounts = sharedStorageBridge.prootBindings(rootfs),
+        )
+        terminalSession = session
+        getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", session.environmentConfigured).putBoolean("linux_session_started", session.environmentConfigured).apply()
+        return session.takeIf { it.environmentConfigured }
+    }
+
     private fun showTerminal() {
         val view = reset(getString(R.string.terminal_title))
         val output = TextView(this).apply {
@@ -499,9 +747,11 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(command, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(12), 0, 0) })
         lifecycleScope.launch {
+            val rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory }
             terminalSession = terminalManager.createSession(
-                rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory },
+                rootfs = rootfs,
                 proot = prootRuntimeManager.installed()?.binary,
+                bindMounts = rootfs?.let { sharedStorageBridge.prootBindings(it) }.orEmpty(),
             )
             getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
             output.append("\n${terminalSession?.label} criada\n$ ")
@@ -516,10 +766,12 @@ class MainActivity : AppCompatActivity() {
         }, true)
         action("Nova sessão", {
             lifecycleScope.launch {
+                val rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory }
                 terminalSession = terminalManager.createSession(
-                rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory },
-                proot = prootRuntimeManager.installed()?.binary,
-            )
+                    rootfs = rootfs,
+                    proot = prootRuntimeManager.installed()?.binary,
+                    bindMounts = rootfs?.let { sharedStorageBridge.prootBindings(it) }.orEmpty(),
+                )
                 getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
             output.append("\n${terminalSession?.label} criada\n$ ")
             }

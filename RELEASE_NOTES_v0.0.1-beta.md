@@ -1,33 +1,39 @@
 # LinuxBR Mobile v0.0.1-beta
 
-Esta beta disponibiliza um APK Android leve. Nenhum PRoot, rootfs Linux, driver gráfico, desktop ou camada de compatibilidade é incluído no APK: componentes pesados são obtidos sob demanda de fontes externas.
+Esta beta entrega um APK Android leve. **PRoot, rootfs Linux, drivers, desktops e runtimes de compatibilidade não são incorporados ao APK**. Esses componentes são selecionados, baixados ou compilados sob demanda no armazenamento privado do aplicativo.
 
-## Implementado nesta beta
+## Recursos implementados
 
-- Onboarding obrigatório com aviso de escopo; o aviso não pode ser ocultado na primeira execução.
-- Diagnóstico local e determinístico de ABI, CPU, memória, GPU, OpenGL, Vulkan, armazenamento e estado de root.
-- Download HTTPS com progresso, cache privado, validação de URL e redirecionamentos HTTPS.
-- Download, validação do cabeçalho ELF, teste `--version` e persistência do PRoot compatível com a ABI do aparelho.
-- Importação de rootfs por arquivo ou URL, com identificação por extensão e assinatura do arquivo.
-- Extração segura de `tar`, `tar.gz`, `tar.xz` e `zip`, com proteção contra path traversal, limite de extração, progresso e tratamento de links simbólicos dentro do rootfs.
-- Instalação atômica de rootfs com SHA-256, metadados, rollback/recovery e criação de `HOME=/home/linuxbr`.
-- Instalação direta do rootfs Arch Linux ARM64 fornecido no catálogo; outras fontes podem ser importadas pelo usuário após a seleção da distribuição.
-- Sessões de terminal usando o PRoot e o rootfs instalado, com `HOME`, `PATH`, `LANG` e smoke test de shell configurados dentro do ambiente PRoot.
+| Área | Implementação nesta beta |
+|---|---|
+| Inicialização e diagnóstico | Onboarding obrigatório; diagnóstico local e determinístico de ABI, CPU, RAM, GPU, OpenGL, Vulkan, armazenamento e root. |
+| Downloads e PRoot | Downloads HTTPS com validação de redirecionamentos; obtenção de PRoot por ABI, validação ELF, `--version` e persistência de estado. |
+| Distribuições | Catálogo e instalação sob demanda de Ubuntu, Debian, Arch e Alpine ARM64; importação de rootfs por arquivo/URL. |
+| Rootfs | Extração segura de `tar`, `tar.gz`, `tar.xz` e `zip`; proteção contra path traversal; preservação validada de symlinks; instalação atômica com SHA-256, metadata, rollback e recuperação. |
+| Sessões Linux | Terminal multi-sessão com PRoot real, `HOME`, `PATH`, `LANG`, bind mount para armazenamento app-específico e smoke test de shell. |
+| Desktop e gráficos | Instalação de XFCE, LXQt, Openbox e pacotes Mesa sob demanda; bootstrap e validação de Termux:X11 externo; perfis OpenGL/Vulkan/Zink/VirGL com sonda funcional de renderer. |
+| Compatibilidade | Instalação por compilação sob demanda de Box64, Box86 e FEX conforme ABI; smoke test automático e estado persistido por runtime. |
+| Ponte Android ↔ Linux | Clipboard bidirecional por arquivo compartilhado, captura WAV do microfone após permissão, fila auditável de comandos e teste de input Android → Linux. |
+| Continuidade | Backup `tar.gz`, restauração gerenciada, recuperação explícita de rollback e monitor local de CPU, RAM, sessão e FPS da interface. |
 
-## Ainda não implementado
+## Dependências e limites conhecidos
 
-- Montagem explícita de armazenamento compartilhado Android ↔ Linux.
-- Instalação/controle real de Termux:X11, XFCE, LXQt, Openbox, drivers Mesa/Turnip/Zink/VirGL, Box64, Box86, FEX e Wine.
-- Ponte de áudio, input e clipboard, backup/restore por interface e monitor de FPS/performance.
-- Download automático com fonte fixa para Ubuntu, Debian e Alpine; a interface abre as fontes oficiais e aceita importação de rootfs compatível.
+O Termux:X11 continua sendo uma dependência externa: o aplicativo detecta e abre o pacote Android, executa bootstrap no rootfs e só declara o display válido após verificar socket e sessão. A instalação do companion package e o servidor X11 exigem que o ambiente Termux:X11 esteja disponível no dispositivo.
 
-## Validação realizada
+Box64, Box86 e FEX são compilados no rootfs e o resultado depende do ABI, da distribuição, da capacidade de armazenamento e das ferramentas de compilação disponíveis no dispositivo. O aplicativo não os apresenta como ativos até que o smoke test `--version` retorne êxito.
+
+O monitor de FPS mede os frames da própria interface Android. Ele não estima FPS de uma aplicação gráfica que esteja sendo desenhada em outro aplicativo, como o Termux:X11.
+
+## Validação executada
 
 | Verificação | Resultado |
 |---|---|
-| `testDebugUnitTest` | Aprovado |
-| `assembleDebug` | Aprovado |
-| `assembleRelease -x lintVitalRelease` | Aprovado |
-| Assinatura APK | Validada nos esquemas v2 e v3 |
+| Testes unitários Android | Aprovados, incluindo extração, symlinks, backup/restauração, rollback, bridge de comandos e diagnósticos locais. |
+| `assembleDebug` | Aprovado. |
+| `assembleRelease -x lintVitalRelease` | Aprovado. |
+| Integração PRoot | Aprovada com PRoot x86_64 temporário, sessão criada por `TerminalSessionManager` e ponte Android → Linux. |
+| Assinatura do APK | Validada nos esquemas v2 e v3. |
 
-O APK deste asset foi assinado com a chave de teste `LinuxBR Mobile Test`; ela **não deve ser usada como chave de produção**. O SHA-256 do APK acompanha os assets da release.
+> O APK foi assinado com a chave de teste **LinuxBR Mobile Test**. Essa chave não deve ser utilizada como chave de produção.
+
+O SHA-256 do APK e os logs de build e assinatura acompanham os assets da release.

@@ -2,21 +2,21 @@
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
-- [ ] Corrigir a publicação beta anterior incorreta no GitHub
+- [x] Corrigir a publicação beta anterior incorreta no GitHub
 - [x] Implementar aquisição, validação e instalação do executável PRoot compatível com o aparelho
 - [x] Implementar extração segura de rootfs (tar, tar.gz, tar.xz e zip), com proteção contra path traversal e progresso
 - [x] Implementar RootFS Manager com instalação atômica, integridade SHA-256, remoção, rollback/recovery e estado persistido
-- [ ] Implementar Distribution Manager real para baixar, validar, extrair e preparar Ubuntu, Debian, Arch e Alpine
+- [x] Implementar Distribution Manager real para baixar, validar, extrair e preparar Ubuntu, Debian, Arch e Alpine ARM64
 - [x] Implementar download e instalação direta de Arch ARM64 e instalação de rootfs externo para a distribuição selecionada
 - [x] Implementar boot ARM64 real usando PRoot, HOME, PATH e teste de saúde do shell
-- [ ] Implementar ponte Android ↔ Linux para armazenamento compartilhado e comandos de sessão
-- [ ] Implementar integração real com Termux:X11 e inicialização de XFCE, LXQt e Openbox quando instalados
-- [ ] Implementar Graphics Manager real com perfis de backend e validação de drivers instalados
-- [ ] Implementar instalação e validação de Box64, Box86 e FEX antes de expor compatibilidade como disponível
-- [ ] Implementar ponte básica de áudio, input e clipboard entre Android e a sessão Linux
-- [ ] Implementar backup, restore e recovery/rollback de instalações de rootfs
-- [ ] Implementar Performance Manager, monitor FPS/sessão e diagnóstico técnico local estruturado
+- [x] Implementar ponte Android ↔ Linux para armazenamento compartilhado app-específico e comandos de sessão via bind mount PRoot
+- [x] Implementar integração verificável com Termux:X11: detecção do app, bootstrap no rootfs e validação de socket/desktop no display :0
+- [x] Usar resultado de renderer/driver para validar Graphics Manager por perfil e diagnosticar falhas específicas
+- [x] Executar automaticamente smoke test de Box64/Box86/FEX após instalação e persistir diagnóstico por ABI
+- [x] Criar sessão PRoot via TerminalSessionManager e executar AndroidLinuxBridge.sendCommand com validação de saída/código
+- [x] Simular falha de RootfsBackupManager.restore/RootfsManager.install que deixe rollback pendente e recuperar pelo fluxo gerenciado
+- [x] Implementar Performance Manager local com CPU, RAM, sessão e FPS da interface
 - [x] Ampliar testes unitários para seleção de PRoot, extração ZIP segura, path traversal, rootfs sem extensão e smoke test de sessão
-- [ ] Executar build debug e release, testes e validação de assinatura do APK com logs incluídos nos assets
-- [ ] Gerar código-fonte, APK e assets da release v0.0.1-beta
-- [ ] Publicar a tag v0.0.1-beta no GitHub com código-fonte, APK, assets, logs e release notes corretos
+- [x] Executar build debug e release, testes e validação de assinatura do APK com logs incluídos nos assets
+- [x] Gerar código-fonte, APK e assets da release v0.0.1-beta
+- [x] Publicar a tag v0.0.1-beta no GitHub como pré-release com código-fonte, APK, assets, logs e release notes corretos
