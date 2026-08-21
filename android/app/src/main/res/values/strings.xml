@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LinuxBR Mobile</string>
+    <string name="scope_warning_title">Aviso importante</string>
+    <string name="scope_warning_body">O LinuxBR Mobile executa ambientes Linux ARM64 sobre componentes disponíveis no Android, como Termux, PRoot/rootfs e backends gráficos compatíveis. O funcionamento varia conforme processador, GPU, Android, permissões, memória, drivers e distribuição escolhida. Nem todos os aplicativos Linux funcionarão. Ambientes importados e componentes de terceiros podem apresentar incompatibilidades. Camadas alternativas, como Box64, Box86 ou FEX, podem reduzir desempenho, aumentar consumo e exigir configurações adicionais. Este aviso não deve ser ignorado.</string>
+    <string name="continue_label">Li e compreendi</string>
+    <string name="diagnosis_title">Diagnóstico do dispositivo</string>
+    <string name="catalog_title">Escolha seu Linux</string>
+    <string name="downloads_title">Componentes necessários</string>
+    <string name="settings_title">Configuração do ambiente</string>
+    <string name="terminal_title">Terminal LinuxBR</string>
+    <string name="import_title">Importar rootfs</string>
+    <string name="open_repository">Abrir repositório</string>
+    <string name="download">Baixar</string>
+    <string name="select">Selecionar</string>
+    <string name="next">Continuar</string>
+    <string name="back">Voltar</string>
+    <string name="ready">Pronto</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="linuxbr_background">#0A0F14</color>
+    <color name="linuxbr_surface">#121A22</color>
+    <color name="linuxbr_surface_high">#1B2732</color>
+    <color name="linuxbr_text">#F4F7FA</color>
+    <color name="linuxbr_muted">#9EADB9</color>
+    <color name="linuxbr_accent">#8BE9A7</color>
+    <color name="linuxbr_accent_dark">#1F6B4A</color>
+    <color name="linuxbr_warning">#F6C86E</color>
+    <color name="linuxbr_error">#FF8E8E</color>
+</resources>
