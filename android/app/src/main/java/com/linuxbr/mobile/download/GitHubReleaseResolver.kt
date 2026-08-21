@@ -50,6 +50,6 @@ class GitHubReleaseResolver {
                 else -> false
             }
         }
-        return matching.firstOrNull() ?: assets.firstOrNull()
+        return matching.firstOrNull()
     }
 }

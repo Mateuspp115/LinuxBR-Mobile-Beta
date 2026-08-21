@@ -201,6 +201,31 @@ class RootfsArchiveExtractorTest {
     }
 
     @Test
+    fun `rootfs importado é ambiente independente de outra distribuição instalada`() = runBlocking {
+        val filesDir = Files.createTempDirectory("linuxbr-custom-files").toFile()
+        val source = Files.createTempDirectory("linuxbr-custom-source").toFile()
+        val archive = File.createTempFile("linuxbr-custom", ".tar.gz")
+        try {
+            File(source, "bin").mkdirs()
+            File(source, "etc").mkdirs()
+            File(source, "usr/bin").mkdirs()
+            File(source, "usr/bin/sh").writeText("shell")
+            RootfsBackupManager.writeArchive(source, archive)
+            val manager = RootfsManager(FilesContext(filesDir))
+            assertTrue(manager.install("debian-arm64", archive, "arm64-v8a") is RootfsInstallResult.Success)
+            val customId = RootfsManager.customEnvironmentId(1_700_000_000_000L)
+            assertTrue(manager.install(customId, archive, "arm64-v8a") is RootfsInstallResult.Success)
+            assertEquals(setOf("debian-arm64", customId), manager.list().map { it.id }.toSet())
+            assertEquals(customId, manager.get(customId)?.id)
+            assertTrue(File(requireNotNull(manager.get(customId)).directory, "usr/bin/sh").isFile)
+        } finally {
+            filesDir.deleteRecursively()
+            source.deleteRecursively()
+            archive.delete()
+        }
+    }
+
+    @Test
     fun `integracao opt in cria sessao PRoot e executa ponte Android Linux`() = runBlocking {
         val prootPath = System.getProperty("linuxbr.proot.bin") ?: return@runBlocking
         val proot = File(prootPath)

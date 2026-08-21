@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -47,7 +48,17 @@ import com.linuxbr.mobile.runtime.RootfsBackupManager
 import com.linuxbr.mobile.runtime.RootfsBackupResult
 import com.linuxbr.mobile.runtime.PerformanceMonitor
 import com.linuxbr.mobile.runtime.FpsMonitor
+import com.linuxbr.mobile.runtime.LinuxEnvironmentStateStore
+import com.linuxbr.mobile.runtime.LinuxEnvironmentResolver
+import com.linuxbr.mobile.runtime.LinuxEnvironmentStartup
+import com.linuxbr.mobile.runtime.LinuxEnvironmentLaunchResolver
+import com.linuxbr.mobile.runtime.LinuxSessionFactory
+import com.linuxbr.mobile.runtime.RuntimeHealthEngine
+import com.linuxbr.mobile.runtime.RuntimeInstallationWorker
+import com.linuxbr.mobile.runtime.RuntimeMaintenanceWorker
+import com.linuxbr.mobile.runtime.RuntimeOperationStateStore
 import com.linuxbr.mobile.terminal.TerminalSessionManager
+import coil.load
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -68,9 +79,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var androidLinuxBridge: AndroidLinuxBridge
     private lateinit var rootfsBackupManager: RootfsBackupManager
     private lateinit var performanceMonitor: PerformanceMonitor
+    private lateinit var environmentStateStore: LinuxEnvironmentStateStore
+    private lateinit var runtimeOperationStateStore: RuntimeOperationStateStore
+    private lateinit var sessionFactory: LinuxSessionFactory
     private val fpsMonitor = FpsMonitor()
     private var terminalSession: TerminalSessionManager.Session? = null
     private var selectedDistribution: LinuxDistribution? = null
+    private var activeEnvironmentId: String? = null
     private var importInspection: RootfsInspection? = null
     private var importedRootfsFile: File? = null
 
@@ -90,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         downloadManager = DownloadManager(this)
         releaseResolver = com.linuxbr.mobile.download.GitHubReleaseResolver()
         terminalManager = TerminalSessionManager()
+        sessionFactory = LinuxSessionFactory(terminalManager)
         rootfsManager = RootfsManager(this)
         prootRuntimeManager = ProotRuntimeManager(this)
         sharedStorageBridge = SharedStorageBridge(this)
@@ -100,8 +116,24 @@ class MainActivity : AppCompatActivity() {
         androidLinuxBridge = AndroidLinuxBridge(this, sharedStorageBridge.sourceDirectory())
         rootfsBackupManager = RootfsBackupManager(this, rootfsManager)
         performanceMonitor = PerformanceMonitor(this)
+        environmentStateStore = LinuxEnvironmentStateStore(this)
+        runtimeOperationStateStore = RuntimeOperationStateStore(this)
         diagnostics = DeviceDiagnosticsReader.read(this)
         selectedDistribution = getPreferences(MODE_PRIVATE).getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
+        val installedEnvironments = rootfsManager.list()
+        val restoredEnvironmentId = LinuxEnvironmentStartup(environmentStateStore).restoreActiveId(installedEnvironments)
+            ?: getPreferences(MODE_PRIVATE).getString("active_environment_id", null)
+        activeEnvironmentId = LinuxEnvironmentLaunchResolver.activeId(
+            restoredEnvironmentId,
+            selectedDistribution?.id,
+            installedEnvironments,
+        )
+        if (activeEnvironmentId == null) {
+            val legacy = installedEnvironments.singleOrNull()?.id
+            legacy?.let(::activateEnvironment)
+        } else if (activeEnvironmentId != restoredEnvironmentId) {
+            activeEnvironmentId?.let(::activateEnvironment)
+        }
         if (getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false)) showDashboard() else showWelcome()
     }
 
@@ -130,14 +162,32 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(18), dp(20), dp(24))
             setBackgroundColor(this@MainActivity.background)
         }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(16))
+        }
+        val logo = ImageView(this).apply {
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.linuxbr_logo_frame)
+            clipToOutline = true
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Logo LinuxBR Mobile"
+            load(R.drawable.linuxbr_mobile_logo) {
+                crossfade(180)
+                placeholder(R.drawable.linuxbr_logo_frame)
+                error(R.drawable.linuxbr_logo_frame)
+            }
+        }
+        headerRow.addView(logo, LinearLayout.LayoutParams(dp(54), dp(54)))
         val header = TextView(this).apply {
             text = title
             textSize = 25f
             setTextColor(this@MainActivity.text)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(16))
+            setPadding(dp(14), 0, 0, 0)
         }
-        content.addView(header, LinearLayout.LayoutParams(-1, -2))
+        headerRow.addView(header, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(headerRow, LinearLayout.LayoutParams(-1, -2))
         return ScrollView(this).apply {
             setBackgroundColor(this@MainActivity.background)
             addView(content)
@@ -258,16 +308,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun installProotRuntime() {
-        lifecycleScope.launch {
-            when (val result = prootRuntimeManager.install(diagnostics.abi) { progress -> runOnUiThread { updateDownloadToast(progress) } }) {
-                is ProotInstallResult.Success -> {
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("proot_runtime_ready", true).apply()
-                    android.widget.Toast.makeText(this@MainActivity, "PRoot validado para ${result.runtime.abi}", android.widget.Toast.LENGTH_LONG).show()
-                    showDownloads()
-                }
-                is ProotInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
+        android.widget.Toast.makeText(this, "Instalação de PRoot agendada. O progresso fica disponível no checklist.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun downloadComponent(component: com.linuxbr.mobile.data.RemoteComponent) {
@@ -293,6 +335,19 @@ class MainActivity : AppCompatActivity() {
     private fun showCatalog() {
         val view = reset(getString(R.string.catalog_title))
         content.addView(text("As fontes abaixo são externas. O LinuxBR não hospeda e não empacota os rootfs.", 14f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        activeRootfs()?.let { content.addView(text("Ambiente ativo: ${it.id} • ${it.architecture}", 13f, accent).apply { setPadding(0, 0, 0, dp(10)) }) }
+        rootfsManager.list().takeIf { it.isNotEmpty() }?.let { environments ->
+            val installed = card()
+            installed.addView(text("Ambientes instalados", 16f, accent))
+            environments.forEach { environment ->
+                val select = Button(this).apply {
+                    text = if (environment.id == activeEnvironmentId) "${environment.id} (ativo)" else "Usar ${environment.id}"
+                    isAllCaps = false
+                    setOnClickListener { activateEnvironment(environment.id); showCatalog() }
+                }
+                installed.addView(select, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(0, dp(6), 0, 0) })
+            }
+        }
         LinuxCatalog.distributions.forEach { distro -> distributionCard(distro) }
         action("Importar meu próprio Linux", { showImport() }, true)
         action("Checklist de instalação", { showInstallChecklist() })
@@ -332,27 +387,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadDistribution(distro: LinuxDistribution) {
-        val component = com.linuxbr.mobile.data.RemoteComponent(distro.id, distro.name, distro.warning, distro.repositoryUrl, distro.downloadUrl, setOf(distro.architecture), true)
-        lifecycleScope.launch {
-            val result = downloadManager.download(component) { progress -> runOnUiThread { updateDownloadToast(progress) } }
-            when (result) {
-                is DownloadResult.Success -> {
-                    selectedDistribution = distro
-                    getPreferences(MODE_PRIVATE).edit().putString("selected_distribution", distro.id).apply()
-                    importedRootfsFile = result.file
-                    importInspection = RootfsValidator(this@MainActivity).inspectFile(result.file)
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("downloaded_${distro.id}", true).apply()
-                    installDistributionArchive(distro, result.file)
-                }
-                is DownloadResult.NeedsRepository -> android.widget.Toast.makeText(this@MainActivity, "Abra a fonte oficial para escolher um arquivo.", android.widget.Toast.LENGTH_LONG).show()
-                is DownloadResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        selectedDistribution = distro
+        getPreferences(MODE_PRIVATE).edit().putString("selected_distribution", distro.id).apply()
+        RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
+        android.widget.Toast.makeText(this, "Download e instalação de ${distro.name} agendados. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private suspend fun installDistributionArchive(distro: LinuxDistribution, archive: File) {
         when (val result = rootfsManager.install(distro.id, archive, distro.architecture) { progress -> runOnUiThread { title = "Extraindo ${progress.entryName}" } }) {
             is RootfsInstallResult.Success -> {
+                activateEnvironment(result.rootfs.id)
                 getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", true).putBoolean("rootfs_installed", true).apply()
                 android.widget.Toast.makeText(this@MainActivity, "${distro.name} instalado: ${result.extraction.files} arquivos", android.widget.Toast.LENGTH_LONG).show()
                 showInstallChecklist()
@@ -379,14 +423,9 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(text("Os binários de drivers não são empacotados no APK. A compatibilidade real depende do modelo da GPU, Android, firmware e backend disponível.", 13f, warning).apply { setPadding(0, dp(4), 0, dp(10)) })
         action("Instalar Mesa e ferramentas Vulkan no Linux", {
-            lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Instale PRoot e uma distribuição antes.", android.widget.Toast.LENGTH_LONG).show()
-                else {
-                    val profile = graphicsRuntimeManager.recommend(diagnostics)
-                    android.widget.Toast.makeText(this@MainActivity, graphicsRuntimeManager.install(session, profile, terminalManager).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
+            val profile = graphicsRuntimeManager.recommend(diagnostics)
+            RuntimeMaintenanceWorker.enqueueGraphics(this, diagnostics.abi, profile.backend)
+            android.widget.Toast.makeText(this, "Instalação gráfica agendada. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
         }, true)
         action("Validar OpenGL e Vulkan instalados", {
             lifecycleScope.launch {
@@ -405,15 +444,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun showInstallChecklist() {
         val view = reset("Checklist de instalação")
+        val activeRootfs = activeRootfs()
+        val health = RuntimeHealthEngine.assess(
+            prootRuntimeManager.installed(),
+            activeRootfs,
+            activeEnvironmentId,
+            sharedStorageBridge.sourceDirectory(),
+        )
+        runtimeOperationStateStore.load()?.let { operation ->
+            content.addView(text("Operação: ${operation.stage} — ${operation.message}", 13f, if (operation.stage.name == "FAILED") error else muted).apply { setPadding(0, 0, 0, dp(12)) })
+        }
+        content.addView(text(health.diagnosis, 13f, if (health.ready) accent else warning).apply { setPadding(0, 0, 0, dp(12)) })
         val steps = listOf(
             "Detectar aparelho" to true,
             "Aceitar aviso de escopo" to getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false),
             "Selecionar distribuição" to (selectedDistribution != null),
-            "Baixar e validar PRoot" to (prootRuntimeManager.installed()?.verified == true),
-            "Extrair e instalar rootfs" to (selectedDistribution?.let { rootfsManager.get(it.id) } != null),
-            "Verificar integridade do rootfs" to getPreferences(MODE_PRIVATE).getBoolean("rootfs_verified", false),
+            "Baixar e validar PRoot" to health.prootReady,
+            "Extrair e instalar rootfs" to health.rootfsReady,
+            "Verificar integridade do rootfs" to health.rootfsReady,
             "Salvar configuração do ambiente" to (getPreferences(MODE_PRIVATE).contains("backend") && getPreferences(MODE_PRIVATE).contains("desktop") && getPreferences(MODE_PRIVATE).contains("architecture")),
-            "HOME e PATH aplicado no runtime" to getPreferences(MODE_PRIVATE).getBoolean("runtime_paths_applied", false),
+            "Preparar armazenamento compartilhado" to health.sharedStorageReady,
+            "Marcar ambiente ativo" to health.activeEnvironmentReady,
+            "HOME e PATH aplicado no runtime" to (terminalSession?.environmentConfigured == true),
             "Iniciar sessão Linux" to getPreferences(MODE_PRIVATE).getBoolean("linux_session_started", false),
         )
         steps.forEach { (label, done) ->
@@ -443,24 +495,23 @@ class MainActivity : AppCompatActivity() {
         action("Instalar desktop selecionado no Linux", {
             val selected = desktopEnvironment(desktop.selectedItem?.toString())
             if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
-            else lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Instale PRoot e uma distribuição antes.", android.widget.Toast.LENGTH_LONG).show()
-                else android.widget.Toast.makeText(this@MainActivity, linuxPackageManager.installDesktop(session, selected).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
+            else {
+                RuntimeMaintenanceWorker.enqueueDesktop(this, diagnostics.abi, selected)
+                android.widget.Toast.makeText(this, "Instalação de desktop agendada. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
             }
         })
-        action("Abrir Termux:X11", {
+        action("Abrir aplicativo Android Termux:X11", {
             if (!termuxX11Manager.launch()) openExternal(TermuxX11Manager.RELEASE_URL)
         })
-        action("Inicializar e validar display Termux:X11", {
-            if (!termuxX11Manager.isInstalled()) {
+        action("Validar socket X11 já compartilhado no rootfs", {
+            if (!termuxX11Manager.isAndroidServerInstalled() || !termuxX11Manager.isTermuxCompanionInstalled()) {
                 openExternal(TermuxX11Manager.RELEASE_URL)
             } else lifecycleScope.launch {
                 val session = ensureLinuxSession()
                 if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
                 else {
-                    val result = termuxX11Manager.bootstrapAndValidate(session, terminalManager)
-                    android.widget.Toast.makeText(this@MainActivity, if (termuxX11Manager.displayReady(result)) "Display X11 disponível." else "Display X11 não validado: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                    val result = termuxX11Manager.validateRootfsDisplay(session, terminalManager)
+                    android.widget.Toast.makeText(this@MainActivity, if (termuxX11Manager.displayReady(result)) "Socket X11 compartilhado disponível para clientes Linux." else "Socket X11 não disponível. Inicie o companion no Termux e compartilhe /tmp antes de abrir o desktop: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         })
@@ -490,10 +541,9 @@ class MainActivity : AppCompatActivity() {
             when {
                 runtime == null -> android.widget.Toast.makeText(this, "Selecione Box64, FEX ou Box86.", android.widget.Toast.LENGTH_SHORT).show()
                 !CompatibilityRuntimeManager.isSupported(runtime, diagnostics.abi) -> android.widget.Toast.makeText(this, "$runtime não é suportado pela ABI ${diagnostics.abi}.", android.widget.Toast.LENGTH_LONG).show()
-                else -> lifecycleScope.launch {
-                    val session = ensureLinuxSession()
-                    if (session == null) android.widget.Toast.makeText(this@MainActivity, "Instale PRoot e uma distribuição antes.", android.widget.Toast.LENGTH_LONG).show()
-                    else android.widget.Toast.makeText(this@MainActivity, compatibilityRuntimeManager.install(session, runtime, diagnostics.abi).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
+                else -> {
+                    RuntimeMaintenanceWorker.enqueueCompatibility(this, diagnostics.abi, runtime)
+                    android.widget.Toast.makeText(this, "Compilação de $runtime agendada. ${CompatibilityRuntimeManager.requirement(runtime, diagnostics.abi).detail} Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         })
@@ -557,32 +607,28 @@ class MainActivity : AppCompatActivity() {
                 android.widget.Toast.makeText(this@MainActivity, result.fold({ "Áudio disponível em /mnt/shared/.linuxbr/microphone.wav" }, { it.message ?: "Falha ao gravar áudio" }), android.widget.Toast.LENGTH_LONG).show()
             }
         })
-        action("Criar backup da distribuição selecionada", {
-            val distribution = selectedDistribution
-            if (distribution == null) android.widget.Toast.makeText(this, "Selecione uma distribuição primeiro.", android.widget.Toast.LENGTH_SHORT).show()
-            else lifecycleScope.launch {
-                when (val result = rootfsBackupManager.backup(distribution.id)) {
-                    is RootfsBackupResult.Success -> android.widget.Toast.makeText(this@MainActivity, "Backup criado: ${result.backup.archive.name}", android.widget.Toast.LENGTH_LONG).show()
-                    is RootfsBackupResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
-                }
+        action("Criar backup do ambiente ativo", {
+            val environment = activeRootfs()
+            if (environment == null) android.widget.Toast.makeText(this, "Selecione ou instale um ambiente primeiro.", android.widget.Toast.LENGTH_SHORT).show()
+            else {
+                RuntimeMaintenanceWorker.enqueueBackup(this, diagnostics.abi)
+                android.widget.Toast.makeText(this, "Backup agendado. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
             }
         })
         action("Restaurar backup mais recente", {
-            val distribution = selectedDistribution
-            val backup = distribution?.let { rootfsBackupManager.list(it.id).firstOrNull() }
-            if (distribution == null || backup == null) android.widget.Toast.makeText(this, "Nenhum backup disponível para a distribuição selecionada.", android.widget.Toast.LENGTH_LONG).show()
-            else lifecycleScope.launch {
-                when (val result = rootfsBackupManager.restore(backup, distribution.architecture)) {
-                    is RootfsInstallResult.Success -> android.widget.Toast.makeText(this@MainActivity, "Backup restaurado com ${result.extraction.files} arquivos.", android.widget.Toast.LENGTH_LONG).show()
-                    is RootfsInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
-                }
+            val environment = activeRootfs()
+            val backup = environment?.let { rootfsBackupManager.list(it.id).firstOrNull() }
+            if (environment == null || backup == null) android.widget.Toast.makeText(this, "Nenhum backup disponível para o ambiente ativo.", android.widget.Toast.LENGTH_LONG).show()
+            else {
+                RuntimeMaintenanceWorker.enqueueRestore(this, diagnostics.abi)
+                android.widget.Toast.makeText(this, "Restauração agendada. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
             }
         })
         action("Recuperar rollback pendente", {
-            val distribution = selectedDistribution
-            if (distribution == null) android.widget.Toast.makeText(this, "Selecione uma distribuição primeiro.", android.widget.Toast.LENGTH_SHORT).show()
+            val environment = activeRootfs()
+            if (environment == null) android.widget.Toast.makeText(this, "Selecione ou instale um ambiente primeiro.", android.widget.Toast.LENGTH_SHORT).show()
             else {
-                val recovered = rootfsBackupManager.recover(distribution.id)
+                val recovered = rootfsBackupManager.recover(environment.id)
                 android.widget.Toast.makeText(this, if (recovered) "Rollback recuperado com êxito." else "Não há rollback pendente para recuperar.", android.widget.Toast.LENGTH_LONG).show()
             }
         })
@@ -629,7 +675,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(surface)
         }
         content.addView(urlInput, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(8), 0, 0) })
-        action("Baixar rootfs pela URL", {
+        action("Baixar e instalar rootfs pela URL", {
             val url = urlInput.text.toString().trim()
             if (url.isBlank()) {
                 android.widget.Toast.makeText(this, "Informe uma URL HTTPS", android.widget.Toast.LENGTH_SHORT).show()
@@ -648,34 +694,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadRootfsFromUrl(url: String) {
-        val component = com.linuxbr.mobile.data.RemoteComponent("custom-rootfs", "Rootfs externo", "Arquivo fornecido pelo usuário", url, url, setOf(diagnostics.abi))
-        lifecycleScope.launch {
-            when (val result = downloadManager.download(component) { progress -> runOnUiThread { updateDownloadToast(progress) } }) {
-                is DownloadResult.Success -> {
-                    importedRootfsFile = result.file
-                    importInspection = RootfsValidator(this@MainActivity).inspectFile(result.file)
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", importInspection?.valid == true).apply()
-                    showImport()
-                }
-                is DownloadResult.NeedsRepository -> openExternal(result.url)
-                is DownloadResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        val target = RootfsManager.customEnvironmentId(System.currentTimeMillis())
+        RuntimeInstallationWorker.enqueueImportedUrl(this, diagnostics.abi, target, url)
+        android.widget.Toast.makeText(this, "Download e instalação do rootfs importado foram agendados. Consulte o checklist.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun installImportedRootfs() {
         val source = importedRootfsFile ?: return
-        val target = selectedDistribution?.id ?: "custom-rootfs"
-        lifecycleScope.launch {
-            when (val result = rootfsManager.install(target, source, diagnostics.abi) { progress -> runOnUiThread { title = "Extraindo ${progress.entryName}" } }) {
-                is RootfsInstallResult.Success -> {
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", true).putBoolean("rootfs_installed", true).apply()
-                    android.widget.Toast.makeText(this@MainActivity, "Rootfs instalado: ${result.extraction.files} arquivos", android.widget.Toast.LENGTH_LONG).show()
-                    showInstallChecklist()
-                }
-                is RootfsInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        val target = RootfsManager.customEnvironmentId(System.currentTimeMillis())
+        RuntimeInstallationWorker.enqueueImportedArchive(this, diagnostics.abi, target, source)
+        android.widget.Toast.makeText(this, "Instalação do rootfs importado foi agendada. Consulte o checklist.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -717,15 +745,27 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun ensureLinuxSession(): TerminalSessionManager.Session? {
         terminalSession?.takeIf { it.environmentConfigured && it.process.isAlive }?.let { return it }
-        val rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory } ?: return null
-        val session = terminalManager.createSession(
-            rootfs = rootfs,
-            proot = prootRuntimeManager.installed()?.binary,
-            bindMounts = sharedStorageBridge.prootBindings(rootfs),
-        )
+        val session = sessionFactory.createForActiveEnvironment(
+            activeEnvironmentId,
+            rootfsManager.list(),
+            prootRuntimeManager.installed()?.binary,
+            sharedStorageBridge::prootBindings,
+        ) ?: return null
         terminalSession = session
         getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", session.environmentConfigured).putBoolean("linux_session_started", session.environmentConfigured).apply()
         return session.takeIf { it.environmentConfigured }
+    }
+
+    private fun activeRootfs(): com.linuxbr.mobile.runtime.InstalledRootfs? {
+        return LinuxEnvironmentResolver.resolve(activeEnvironmentId, rootfsManager.list())
+    }
+
+    private fun activateEnvironment(id: String) {
+        val rootfs = rootfsManager.get(id) ?: return
+        activeEnvironmentId = rootfs.id
+        terminalSession = null
+        environmentStateStore.save(rootfs)
+        getPreferences(MODE_PRIVATE).edit().putString("active_environment_id", rootfs.id).apply()
     }
 
     private fun showTerminal() {
@@ -747,11 +787,11 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(command, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(12), 0, 0) })
         lifecycleScope.launch {
-            val rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory }
-            terminalSession = terminalManager.createSession(
-                rootfs = rootfs,
-                proot = prootRuntimeManager.installed()?.binary,
-                bindMounts = rootfs?.let { sharedStorageBridge.prootBindings(it) }.orEmpty(),
+            terminalSession = sessionFactory.createForActiveEnvironment(
+                activeEnvironmentId,
+                rootfsManager.list(),
+                prootRuntimeManager.installed()?.binary,
+                sharedStorageBridge::prootBindings,
             )
             getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
             output.append("\n${terminalSession?.label} criada\n$ ")
@@ -764,14 +804,14 @@ class MainActivity : AppCompatActivity() {
                 command.text.clear()
             }
         }, true)
-        action("Nova sessão", {
-            lifecycleScope.launch {
-                val rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory }
-                terminalSession = terminalManager.createSession(
-                    rootfs = rootfs,
-                    proot = prootRuntimeManager.installed()?.binary,
-                    bindMounts = rootfs?.let { sharedStorageBridge.prootBindings(it) }.orEmpty(),
-                )
+            action("Nova sessão", {
+                lifecycleScope.launch {
+                    terminalSession = sessionFactory.createForActiveEnvironment(
+                        activeEnvironmentId,
+                        rootfsManager.list(),
+                        prootRuntimeManager.installed()?.binary,
+                        sharedStorageBridge::prootBindings,
+                    )
                 getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
             output.append("\n${terminalSession?.label} criada\n$ ")
             }

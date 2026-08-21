@@ -92,6 +92,8 @@ class RootfsManager(private val context: Context) {
     }
 
     companion object {
+        fun customEnvironmentId(timestamp: Long): String = "custom-$timestamp"
+
         fun restoreRollback(destination: File, rollback: File): Boolean {
         if (!rollback.isDirectory) return false
         destination.deleteRecursively()

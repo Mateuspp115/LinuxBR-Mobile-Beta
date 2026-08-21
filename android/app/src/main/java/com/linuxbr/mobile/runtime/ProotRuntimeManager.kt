@@ -18,7 +18,7 @@ sealed interface ProotInstallResult {
     data class Failure(val message: String) : ProotInstallResult
 }
 
-/** Baixa PRoot somente quando necessário e verifica HTTPS, ELF e arquitetura antes de habilitá-lo. */
+/** Baixa PRoot somente quando necessário e verifica HTTPS, hash, ELF e arquitetura antes de habilitá-lo. */
 class ProotRuntimeManager(private val context: Context) {
     private val runtimeDir = File(context.filesDir, "linuxbr/runtime").apply { mkdirs() }
 
@@ -30,13 +30,21 @@ class ProotRuntimeManager(private val context: Context) {
             "x86" -> "https://skirsten.github.io/proot-portable-android-binaries/x86/proot"
             else -> null
         }
+
+        fun trustedSha256For(abi: String): String? = when (abi) {
+            "arm64-v8a" -> "c902f35b3bce4013d2e78e3bf360b606523d55ab7b907578938577b243bfca38"
+            "armeabi-v7a" -> "b1c480fc72563cc2cd7e2b0d13699b03084ec55e6ae2e71e3ceeeaea85929831"
+            "x86_64" -> "8cda1248b1fd6cedd7c7f8ed5173db64ef335798b7726adc8d0684b2141faa7b"
+            "x86" -> "d037bd16c948fcfc14271684b08c6660e8f08b55487a63a752a657f9fee68461"
+            else -> null
+        }
     }
 
     fun installed(): ProotRuntime? {
         val binary = File(runtimeDir, "proot")
         val metadata = File(runtimeDir, "proot.properties")
         if (!binary.isFile || !binary.canExecute() || !metadata.isFile) return null
-        val fields = metadata.readLines().mapNotNull { it.split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        val fields = metadata.readLines().mapNotNull { it.split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { pair -> pair[0] to pair[1] } }.toMap()
         return ProotRuntime(binary, fields["abi"] ?: "unknown", fields["sha256"] ?: "", fields["verified"] == "true")
     }
 
@@ -48,16 +56,14 @@ class ProotRuntimeManager(private val context: Context) {
     ): ProotInstallResult = withContext(Dispatchers.IO) {
         val sourceUrl = url ?: return@withContext ProotInstallResult.Failure("ABI não suportada para PRoot")
         val uri = runCatching { URI(sourceUrl) }.getOrNull() ?: return@withContext ProotInstallResult.Failure("URL PRoot inválida")
-        if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@withContext ProotInstallResult.Failure("PRoot deve usar uma fonte HTTPS")
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) return@withContext ProotInstallResult.Failure("PRoot deve usar uma fonte HTTPS")
+        val expectedHash = expectedSha256 ?: trustedSha256For(abi)
+            ?: return@withContext ProotInstallResult.Failure("Não existe hash confiável registrado para esta ABI")
         val temporary = File(runtimeDir, "proot.part")
         val binary = File(runtimeDir, "proot")
-        val connection = runCatching { uri.toURL().openConnection() as HttpURLConnection }.getOrElse { return@withContext ProotInstallResult.Failure(it.message ?: "Falha de conexão") }
+        val connection = runCatching { openSecureConnection(uri) }
+            .getOrElse { return@withContext ProotInstallResult.Failure(it.message ?: "Falha de conexão") }
         try {
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 60_000
-            connection.instanceFollowRedirects = true
-            connection.connect()
-            if (connection.responseCode !in 200..299) return@withContext ProotInstallResult.Failure("Fonte PRoot retornou HTTP ${connection.responseCode}")
             val total = connection.contentLengthLong
             connection.inputStream.use { input ->
                 temporary.outputStream().use { output ->
@@ -74,7 +80,7 @@ class ProotRuntimeManager(private val context: Context) {
             }
             if (!isExpectedElf(temporary, abi)) return@withContext ProotInstallResult.Failure("O arquivo baixado não é um ELF compatível com $abi")
             val hash = sha256(temporary)
-            if (expectedSha256 != null && !hash.equals(expectedSha256, true)) return@withContext ProotInstallResult.Failure("Checksum PRoot não confere")
+            if (!hash.equals(expectedHash, true)) return@withContext ProotInstallResult.Failure("Checksum PRoot não confere")
             binary.delete()
             if (!temporary.renameTo(binary) || !binary.setExecutable(true, false)) return@withContext ProotInstallResult.Failure("Não foi possível preparar o executável PRoot")
             val smoke = runCatching {
@@ -90,6 +96,35 @@ class ProotRuntimeManager(private val context: Context) {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun openSecureConnection(initial: URI): HttpURLConnection {
+        var current = initial
+        repeat(5) {
+            require(current.scheme.equals("https", ignoreCase = true) && !current.host.isNullOrBlank()) { "Redirecionamento PRoot não HTTPS" }
+            val connection = current.toURL().openConnection() as HttpURLConnection
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 60_000
+            connection.instanceFollowRedirects = false
+            when (val status = connection.responseCode) {
+                in 200..299 -> return connection
+                in 300..399 -> {
+                    val location = connection.getHeaderField("Location") ?: run {
+                        connection.disconnect()
+                        error("Redirecionamento PRoot sem destino")
+                    }
+                    val next = current.resolve(location)
+                    connection.disconnect()
+                    require(next.scheme.equals("https", ignoreCase = true) && !next.host.isNullOrBlank()) { "Redirecionamento PRoot não HTTPS" }
+                    current = next
+                }
+                else -> {
+                    connection.disconnect()
+                    error("Fonte PRoot retornou HTTP $status")
+                }
+            }
+        }
+        error("Número máximo de redirecionamentos PRoot excedido")
     }
 
     private fun isExpectedElf(file: File, abi: String): Boolean {

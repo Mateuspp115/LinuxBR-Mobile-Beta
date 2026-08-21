@@ -1,8 +1,36 @@
-# Project TODO — LinuxBR Mobile (Evolução para Runtime Real e Publicação Beta)
+# Project TODO — LinuxBR Mobile v0.0.1-beta
 
-- [x] Auditar o estado real do projeto e ajustar a checklist para diferenciar UI de Runtime funcional
-- [ ] Implementar extração real de rootfs (tar.gz, tar) e RootFS Manager para instalação no dispositivo
-- [ ] Implementar aquisição e configuração automática do PRoot runtime para boot ARM64
-- [ ] Ampliar testes unitários para abranger o novo pipeline de instalação de rootfs
-- [ ] Executar build release final, gerar artefatos e preparar assets da release
-- [ ] Criar tag de versão beta no repositório GitHub (`Mateuspp115/LinuxBR-Mobile-Beta` ou repositório configurado) contendo o código-fonte corrigido, o APK assinado e os release notes
+- [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
+- [x] Alterar a versão do aplicativo para 0.0.1
+- [x] Corrigir a publicação beta anterior incorreta no GitHub
+- [x] Implementar aquisição, validação e instalação do executável PRoot compatível com o aparelho
+- [x] Implementar extração segura de rootfs (tar, tar.gz, tar.xz e zip), com proteção contra path traversal e progresso
+- [x] Implementar RootFS Manager com instalação atômica, integridade SHA-256, remoção, rollback/recovery e estado persistido
+- [x] Implementar Distribution Manager real para baixar, validar, extrair e preparar Ubuntu, Debian, Arch e Alpine ARM64
+- [x] Implementar download e instalação direta de Arch ARM64 e instalação de rootfs externo para a distribuição selecionada
+- [x] Implementar boot ARM64 real usando PRoot, HOME, PATH e teste de saúde do shell
+- [x] Implementar ponte Android ↔ Linux para armazenamento compartilhado app-específico e comandos de sessão via bind mount PRoot
+- [x] Implementar integração verificável com Termux:X11: detecção do app, bootstrap no rootfs e validação de socket/desktop no display :0
+- [x] Usar resultado de renderer/driver para validar Graphics Manager por perfil e diagnosticar falhas específicas
+- [x] Executar automaticamente smoke test de Box64/Box86/FEX após instalação e persistir diagnóstico por ABI
+- [x] Criar sessão PRoot via TerminalSessionManager e executar AndroidLinuxBridge.sendCommand com validação de saída/código
+- [x] Simular falha de RootfsBackupManager.restore/RootfsManager.install que deixe rollback pendente e recuperar pelo fluxo gerenciado
+- [x] Implementar Performance Manager local com CPU, RAM, sessão e FPS da interface
+- [x] Ampliar testes unitários para seleção de PRoot, extração ZIP segura, path traversal, rootfs sem extensão e smoke test de sessão
+- [x] Executar build debug e release, testes e validação de assinatura do APK com logs incluídos nos assets
+- [x] Gerar código-fonte, APK e assets da release v0.0.1-beta
+- [x] Publicar a tag v0.0.1-beta no GitHub como pré-release com código-fonte, APK, assets, logs e release notes corretos
+- [x] Bloquear o fluxo de download e informar incompatibilidade quando não existir asset correspondente à ABI
+- [x] Consolidar validação HTTPS e integridade obrigatória verificável do artefato crítico PRoot
+- [x] Corrigir a inconsistência entre formatos aceitos e extração de rootfs, incluindo suporte ou rejeição antecipada de tar.zst
+- [x] Criar logo PNG monocromática 2D para LinuxBR Mobile, com moldura XML e integração visual por Coil
+- [x] Expor e testar a resolução do rootfs efetivo da sessão com ambiente importado ativo independente do catálogo
+- [x] Testar bootstrap persistido na criação de sessão Linux pronta, ignorando a distribuição do catálogo
+- [x] Cobrir seleção de catálogo divergente para garantir que a sessão restaurada use somente o ambiente persistido ativo
+- [x] Implementar Runtime Orchestrator, estado estruturado, health checks e operações de instalação persistentes
+- [x] Migrar importação de rootfs e backup/restauração para operações persistentes e cobrir transições de sucesso, falha e retry do orquestrador
+- [x] Adicionar testes de integração do orquestrador e workers para estados finais de operações persistentes
+- [x] Reestruturar a integração Termux:X11 para distinguir Android, companion Termux e rootfs Linux
+- [x] Corrigir pré-requisitos e matriz de compatibilidade de FEX, Box64 e Box86, mantendo recursos parciais documentados
+- [x] Atualizar checklist e release notes para declarar apenas capacidades comprovadas
+- [ ] Executar testes, build release, assinatura e atualizar a pré-release v0.0.1-beta com os novos artefatos

@@ -50,7 +50,7 @@ class RootfsValidator(private val context: Context? = null) {
         val format = when {
             lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "tar.gz"
             lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> "tar.xz"
-            lower.endsWith(".tar.zst") -> "tar.zst"
+            lower.endsWith(".tar.zst") -> "tar.zst não suportado"
             lower.endsWith(".tar") -> "tar"
             lower.endsWith(".zip") -> "zip"
             bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte() -> "tar.gz"
@@ -66,7 +66,8 @@ class RootfsValidator(private val context: Context? = null) {
             else -> "não identificada"
         }
         val warnings = buildList {
-            if (format == "desconhecido") add("Formato não reconhecido; use tar, tar.gz, tar.zst ou zip.")
+            if (format == "desconhecido") add("Formato não reconhecido; use tar, tar.gz, tar.xz ou zip.")
+            if (format == "tar.zst não suportado") add("tar.zst ainda não é suportado pelo extrator; use tar.gz ou tar.xz.")
             if (architecture != "ARM64" && architecture != "não identificada") add("A arquitetura não é ARM64. Uma camada de compatibilidade pode ser necessária.")
             if (size == 0L) add("O arquivo está vazio.")
             if (size < 0L) add("Não foi possível obter o tamanho antes da leitura completa.")
@@ -77,7 +78,7 @@ class RootfsValidator(private val context: Context? = null) {
             sizeBytes = size,
             format = format,
             architecture = architecture,
-            valid = format != "desconhecido" && size != 0L,
+            valid = format !in setOf("desconhecido", "tar.zst não suportado") && size != 0L,
             warnings = warnings,
         )
     }

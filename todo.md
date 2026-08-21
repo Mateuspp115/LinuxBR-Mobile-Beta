@@ -20,3 +20,17 @@
 - [x] Executar build debug e release, testes e validação de assinatura do APK com logs incluídos nos assets
 - [x] Gerar código-fonte, APK e assets da release v0.0.1-beta
 - [x] Publicar a tag v0.0.1-beta no GitHub como pré-release com código-fonte, APK, assets, logs e release notes corretos
+- [x] Bloquear o fluxo de download e informar incompatibilidade quando não existir asset correspondente à ABI
+- [x] Consolidar validação HTTPS e integridade obrigatória verificável do artefato crítico PRoot
+- [x] Corrigir a inconsistência entre formatos aceitos e extração de rootfs, incluindo suporte ou rejeição antecipada de tar.zst
+- [x] Criar logo PNG monocromática 2D para LinuxBR Mobile, com moldura XML e integração visual por Coil
+- [x] Expor e testar a resolução do rootfs efetivo da sessão com ambiente importado ativo independente do catálogo
+- [x] Testar bootstrap persistido na criação de sessão Linux pronta, ignorando a distribuição do catálogo
+- [x] Cobrir seleção de catálogo divergente para garantir que a sessão restaurada use somente o ambiente persistido ativo
+- [x] Implementar Runtime Orchestrator, estado estruturado, health checks e operações de instalação persistentes
+- [x] Migrar importação de rootfs e backup/restauração para operações persistentes e cobrir transições de sucesso, falha e retry do orquestrador
+- [x] Adicionar testes de integração do orquestrador e workers para estados finais de operações persistentes
+- [x] Reestruturar a integração Termux:X11 para distinguir Android, companion Termux e rootfs Linux
+- [x] Corrigir pré-requisitos e matriz de compatibilidade de FEX, Box64 e Box86, mantendo recursos parciais documentados
+- [x] Atualizar checklist e release notes para declarar apenas capacidades comprovadas
+- [ ] Executar testes, build release, assinatura e atualizar a pré-release v0.0.1-beta com os novos artefatos

@@ -12,7 +12,9 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_linuxbr_launcher"
         android:label="LinuxBR Mobile"
+        android:roundIcon="@mipmap/ic_linuxbr_launcher"
         android:theme="@style/Theme.LinuxBR"
         android:supportsRtl="true">
         <activity
