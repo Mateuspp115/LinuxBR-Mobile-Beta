@@ -13,6 +13,12 @@ class TerminalSessionManager {
 
     companion object {
         fun smokePassed(processAlive: Boolean, output: String): Boolean = processAlive && output.contains("__LINUXBR_READY__") && output.contains("/home/linuxbr") && output.contains("/bin/sh")
+
+        fun linuxEnvironment(): Map<String, String> = mapOf(
+            "HOME" to "/home/linuxbr",
+            "PATH" to "/usr/local/bin:/usr/bin:/bin",
+            "LANG" to "C.UTF-8",
+        )
     }
 
     private val sessions = LinkedHashMap<String, Session>()
@@ -26,11 +32,9 @@ class TerminalSessionManager {
         }
         val builder = ProcessBuilder(*command).redirectErrorStream(true)
         if (linuxReady) {
-            val home = File(rootfs, "home/linuxbr").apply { mkdirs() }
+            File(rootfs, "home/linuxbr").apply { mkdirs() }
             val environment = builder.environment()
-            environment["HOME"] = home.absolutePath
-            environment["PATH"] = "${File(rootfs, "usr/local/bin").absolutePath}:${File(rootfs, "usr/bin").absolutePath}:${File(rootfs, "bin").absolutePath}"
-            environment["LANG"] = "C.UTF-8"
+            environment.putAll(linuxEnvironment())
         }
         val process = builder.start()
         val writer = OutputStreamWriter(process.outputStream)

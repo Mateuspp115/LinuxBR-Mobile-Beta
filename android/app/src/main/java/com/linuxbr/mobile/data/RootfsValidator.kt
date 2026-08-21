@@ -19,43 +19,44 @@ class RootfsValidator(private val context: Context? = null) {
     fun inspectFile(file: File): RootfsInspection {
         val name = file.name
         val size = file.length()
-        val header = runCatching {
+        val bytes = runCatching {
             file.inputStream().use { input ->
                 BufferedInputStream(input).use { stream ->
-                    val bytes = ByteArray(256)
-                    val count = stream.read(bytes)
-                    String(bytes, 0, count.coerceAtLeast(0), Charsets.ISO_8859_1)
+                    ByteArray(512).also { stream.read(it) }
                 }
             }
-        }.getOrNull().orEmpty()
-        return inspectMetadata(name, size, header)
+        }.getOrNull() ?: ByteArray(0)
+        return inspectMetadata(name, size, bytes)
     }
 
     fun inspect(uri: Uri): RootfsInspection {
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "rootfs-importado"
-        val lower = name.lowercase(Locale.ROOT)
         val size = runCatching {
             requireNotNull(context).contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
         }.getOrNull() ?: -1L
-        val header = runCatching {
+        val bytes = runCatching {
             requireNotNull(context).contentResolver.openInputStream(uri)?.use { input ->
                 BufferedInputStream(input).use { stream ->
-                    val bytes = ByteArray(256)
-                    val count = stream.read(bytes)
-                    String(bytes, 0, count.coerceAtLeast(0), Charsets.ISO_8859_1)
+                    ByteArray(512).also { stream.read(it) }
                 }
             }
-        }.getOrNull().orEmpty()
-        return inspectMetadata(name, size, header)
+        }.getOrNull() ?: ByteArray(0)
+        return inspectMetadata(name, size, bytes)
     }
 
-    private fun inspectMetadata(name: String, size: Long, header: String): RootfsInspection {
+    private fun inspectMetadata(name: String, size: Long, bytes: ByteArray): RootfsInspection {
         val lower = name.lowercase(Locale.ROOT)
+        val header = String(bytes, Charsets.ISO_8859_1)
         val format = when {
             lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "tar.gz"
+            lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> "tar.xz"
             lower.endsWith(".tar.zst") -> "tar.zst"
             lower.endsWith(".tar") -> "tar"
             lower.endsWith(".zip") -> "zip"
+            bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte() -> "tar.gz"
+            bytes.size >= 6 && bytes.take(6).toByteArray().contentEquals(byteArrayOf(0xfd.toByte(), 0x37, 0x7a, 0x58, 0x5a, 0x00)) -> "tar.xz"
+            bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte() -> "zip"
+            bytes.size >= 262 && String(bytes, 257, 5, Charsets.US_ASCII) == "ustar" -> "tar"
             else -> "desconhecido"
         }
         val architecture = when {

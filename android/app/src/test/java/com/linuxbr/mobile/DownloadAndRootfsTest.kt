@@ -46,4 +46,11 @@ class DownloadAndRootfsTest {
         assertFalse(com.linuxbr.mobile.terminal.TerminalSessionManager.smokePassed(true, "__LINUXBR_READY__:/data:/bin/sh"))
         assertFalse(com.linuxbr.mobile.terminal.TerminalSessionManager.smokePassed(false, "__LINUXBR_READY__:/home/linuxbr:/bin/sh"))
     }
+
+    @Test
+    fun `sessao PRoot usa caminhos internos do rootfs`() {
+        val environment = com.linuxbr.mobile.terminal.TerminalSessionManager.linuxEnvironment()
+        assertEquals("/home/linuxbr", environment["HOME"])
+        assertEquals("/usr/local/bin:/usr/bin:/bin", environment["PATH"])
+    }
 }

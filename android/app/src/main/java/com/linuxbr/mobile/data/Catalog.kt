@@ -46,10 +46,10 @@ object LinuxCatalog {
             repositoryUrl = "https://github.com/termux/termux-x11",
         ),
         RemoteComponent(
-            id = "proot-distro",
-            title = "PRoot-Distro",
-            description = "Orquestração de containers rootless sobre Termux.",
-            repositoryUrl = "https://github.com/termux/proot-distro",
+            id = "proot-runtime",
+            title = "PRoot Runtime",
+            description = "Executável PRoot Android baixado, validado como ELF da ABI do aparelho e testado antes de iniciar um rootfs.",
+            repositoryUrl = "https://github.com/skirsten/proot-portable-android-binaries",
             required = true,
         ),
         RemoteComponent(

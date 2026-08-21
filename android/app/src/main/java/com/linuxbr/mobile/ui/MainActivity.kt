@@ -27,8 +27,13 @@ import com.linuxbr.mobile.download.DownloadProgress
 import com.linuxbr.mobile.download.DownloadResult
 import com.linuxbr.mobile.hardware.DeviceDiagnostics
 import com.linuxbr.mobile.hardware.DeviceDiagnosticsReader
+import com.linuxbr.mobile.runtime.ProotInstallResult
+import com.linuxbr.mobile.runtime.ProotRuntimeManager
+import com.linuxbr.mobile.runtime.RootfsInstallResult
+import com.linuxbr.mobile.runtime.RootfsManager
 import com.linuxbr.mobile.terminal.TerminalSessionManager
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -37,9 +42,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var downloadManager: DownloadManager
     private lateinit var releaseResolver: com.linuxbr.mobile.download.GitHubReleaseResolver
     private lateinit var terminalManager: TerminalSessionManager
+    private lateinit var rootfsManager: RootfsManager
+    private lateinit var prootRuntimeManager: ProotRuntimeManager
     private var terminalSession: TerminalSessionManager.Session? = null
     private var selectedDistribution: LinuxDistribution? = null
     private var importInspection: RootfsInspection? = null
+    private var importedRootfsFile: File? = null
 
     private val background = Color.rgb(10, 15, 20)
     private val surface = Color.rgb(18, 26, 34)
@@ -57,6 +65,8 @@ class MainActivity : AppCompatActivity() {
         downloadManager = DownloadManager(this)
         releaseResolver = com.linuxbr.mobile.download.GitHubReleaseResolver()
         terminalManager = TerminalSessionManager()
+        rootfsManager = RootfsManager(this)
+        prootRuntimeManager = ProotRuntimeManager(this)
         diagnostics = DeviceDiagnosticsReader.read(this)
         selectedDistribution = getPreferences(MODE_PRIVATE).getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
         if (getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false)) showDashboard() else showWelcome()
@@ -183,6 +193,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadComponentOrResolve(component: com.linuxbr.mobile.data.RemoteComponent) {
+        if (component.id == "proot-runtime") {
+            installProotRuntime()
+            return
+        }
         if (component.downloadUrl != null) {
             downloadComponent(component)
             return
@@ -197,6 +211,19 @@ class MainActivity : AppCompatActivity() {
             }
             val resolved = component.copy(downloadUrl = asset.downloadUrl, title = "${component.title} — ${asset.name}")
             downloadComponent(resolved)
+        }
+    }
+
+    private fun installProotRuntime() {
+        lifecycleScope.launch {
+            when (val result = prootRuntimeManager.install(diagnostics.abi) { progress -> runOnUiThread { updateDownloadToast(progress) } }) {
+                is ProotInstallResult.Success -> {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("proot_runtime_ready", true).apply()
+                    android.widget.Toast.makeText(this@MainActivity, "PRoot validado para ${result.runtime.abi}", android.widget.Toast.LENGTH_LONG).show()
+                    showDownloads()
+                }
+                is ProotInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -265,15 +292,29 @@ class MainActivity : AppCompatActivity() {
         val component = com.linuxbr.mobile.data.RemoteComponent(distro.id, distro.name, distro.warning, distro.repositoryUrl, distro.downloadUrl, setOf(distro.architecture), true)
         lifecycleScope.launch {
             val result = downloadManager.download(component) { progress -> runOnUiThread { updateDownloadToast(progress) } }
-            val message = when (result) {
+            when (result) {
                 is DownloadResult.Success -> {
+                    selectedDistribution = distro
+                    getPreferences(MODE_PRIVATE).edit().putString("selected_distribution", distro.id).apply()
+                    importedRootfsFile = result.file
+                    importInspection = RootfsValidator(this@MainActivity).inspectFile(result.file)
                     getPreferences(MODE_PRIVATE).edit().putBoolean("downloaded_${distro.id}", true).apply()
-                    "${distro.name} salvo em ${result.file.name}"
+                    installDistributionArchive(distro, result.file)
                 }
-                is DownloadResult.NeedsRepository -> "Abra a fonte oficial para escolher um arquivo."
-                is DownloadResult.Failure -> result.message
+                is DownloadResult.NeedsRepository -> android.widget.Toast.makeText(this@MainActivity, "Abra a fonte oficial para escolher um arquivo.", android.widget.Toast.LENGTH_LONG).show()
+                is DownloadResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
             }
-            android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private suspend fun installDistributionArchive(distro: LinuxDistribution, archive: File) {
+        when (val result = rootfsManager.install(distro.id, archive, distro.architecture) { progress -> runOnUiThread { title = "Extraindo ${progress.entryName}" } }) {
+            is RootfsInstallResult.Success -> {
+                getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", true).putBoolean("rootfs_installed", true).apply()
+                android.widget.Toast.makeText(this@MainActivity, "${distro.name} instalado: ${result.extraction.files} arquivos", android.widget.Toast.LENGTH_LONG).show()
+                showInstallChecklist()
+            }
+            is RootfsInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, "Download concluído, mas a instalação falhou: ${result.message}", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -304,7 +345,8 @@ class MainActivity : AppCompatActivity() {
             "Detectar aparelho" to true,
             "Aceitar aviso de escopo" to getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false),
             "Selecionar distribuição" to (selectedDistribution != null),
-            "Baixar runtime e PRoot" to (getPreferences(MODE_PRIVATE).getBoolean("downloaded_termux", false) || getPreferences(MODE_PRIVATE).getBoolean("downloaded_proot-distro", false)),
+            "Baixar e validar PRoot" to (prootRuntimeManager.installed()?.verified == true),
+            "Extrair e instalar rootfs" to (selectedDistribution?.let { rootfsManager.get(it.id) } != null),
             "Verificar integridade do rootfs" to getPreferences(MODE_PRIVATE).getBoolean("rootfs_verified", false),
             "Salvar configuração do ambiente" to (getPreferences(MODE_PRIVATE).contains("backend") && getPreferences(MODE_PRIVATE).contains("desktop") && getPreferences(MODE_PRIVATE).contains("architecture")),
             "HOME e PATH aplicado no runtime" to getPreferences(MODE_PRIVATE).getBoolean("runtime_paths_applied", false),
@@ -377,6 +419,9 @@ class MainActivity : AppCompatActivity() {
         action("Selecionar arquivo", {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }, 902)
         })
+        if (importInspection?.valid == true && importedRootfsFile != null) {
+            action("Instalar rootfs selecionado", { installImportedRootfs() }, true)
+        }
         addBack { showCatalog() }
         setContentView(view)
     }
@@ -386,6 +431,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             when (val result = downloadManager.download(component) { progress -> runOnUiThread { updateDownloadToast(progress) } }) {
                 is DownloadResult.Success -> {
+                    importedRootfsFile = result.file
                     importInspection = RootfsValidator(this@MainActivity).inspectFile(result.file)
                     getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", importInspection?.valid == true).apply()
                     showImport()
@@ -396,16 +442,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun installImportedRootfs() {
+        val source = importedRootfsFile ?: return
+        val target = selectedDistribution?.id ?: "custom-rootfs"
+        lifecycleScope.launch {
+            when (val result = rootfsManager.install(target, source, diagnostics.abi) { progress -> runOnUiThread { title = "Extraindo ${progress.entryName}" } }) {
+                is RootfsInstallResult.Success -> {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", true).putBoolean("rootfs_installed", true).apply()
+                    android.widget.Toast.makeText(this@MainActivity, "Rootfs instalado: ${result.extraction.files} arquivos", android.widget.Toast.LENGTH_LONG).show()
+                    showInstallChecklist()
+                }
+                is RootfsInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, result.message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 902 && resultCode == RESULT_OK) {
             data?.data?.let { uri ->
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                importInspection = RootfsValidator(this).inspect(uri)
+                importedRootfsFile = copyImportToPrivateStorage(uri)
+                importInspection = RootfsValidator(this).inspectFile(requireNotNull(importedRootfsFile))
                 getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", importInspection?.valid == true).apply()
                 showImport()
             }
         }
+    }
+
+    private fun copyImportToPrivateStorage(uri: Uri): File {
+        val sourceName = uri.lastPathSegment?.substringAfterLast('/') ?: "rootfs-import.tar.gz"
+        val safeName = sourceName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "rootfs-import.tar.gz" }
+        val destination = File(filesDir, "linuxbr/imports/${System.currentTimeMillis()}-$safeName").apply { parentFile?.mkdirs() }
+        requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+            destination.outputStream().use { output -> input.copyTo(output) }
+        }
+        return destination
     }
 
     private fun showTerminal() {
@@ -428,8 +500,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(command, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(12), 0, 0) })
         lifecycleScope.launch {
             terminalSession = terminalManager.createSession(
-                rootfs = java.io.File(filesDir, "linuxbr-rootfs").takeIf { it.isDirectory },
-                proot = listOf(java.io.File(filesDir, "linuxbr-components/proot"), java.io.File(filesDir, "linuxbr-components/proot.download")).firstOrNull { it.isFile && it.canExecute() },
+                rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory },
+                proot = prootRuntimeManager.installed()?.binary,
             )
             getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
             output.append("\n${terminalSession?.label} criada\n$ ")
@@ -445,8 +517,8 @@ class MainActivity : AppCompatActivity() {
         action("Nova sessão", {
             lifecycleScope.launch {
                 terminalSession = terminalManager.createSession(
-                rootfs = java.io.File(filesDir, "linuxbr-rootfs").takeIf { it.isDirectory },
-                proot = listOf(java.io.File(filesDir, "linuxbr-components/proot"), java.io.File(filesDir, "linuxbr-components/proot.download")).firstOrNull { it.isFile && it.canExecute() },
+                rootfs = selectedDistribution?.let { rootfsManager.get(it.id)?.directory },
+                proot = prootRuntimeManager.installed()?.binary,
             )
                 getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
             output.append("\n${terminalSession?.label} criada\n$ ")

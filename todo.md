@@ -1,0 +1,22 @@
+# Project TODO — LinuxBR Mobile v0.0.1-beta
+
+- [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
+- [x] Alterar a versão do aplicativo para 0.0.1
+- [ ] Corrigir a publicação beta anterior incorreta no GitHub
+- [x] Implementar aquisição, validação e instalação do executável PRoot compatível com o aparelho
+- [x] Implementar extração segura de rootfs (tar, tar.gz, tar.xz e zip), com proteção contra path traversal e progresso
+- [x] Implementar RootFS Manager com instalação atômica, integridade SHA-256, remoção, rollback/recovery e estado persistido
+- [ ] Implementar Distribution Manager real para baixar, validar, extrair e preparar Ubuntu, Debian, Arch e Alpine
+- [x] Implementar download e instalação direta de Arch ARM64 e instalação de rootfs externo para a distribuição selecionada
+- [x] Implementar boot ARM64 real usando PRoot, HOME, PATH e teste de saúde do shell
+- [ ] Implementar ponte Android ↔ Linux para armazenamento compartilhado e comandos de sessão
+- [ ] Implementar integração real com Termux:X11 e inicialização de XFCE, LXQt e Openbox quando instalados
+- [ ] Implementar Graphics Manager real com perfis de backend e validação de drivers instalados
+- [ ] Implementar instalação e validação de Box64, Box86 e FEX antes de expor compatibilidade como disponível
+- [ ] Implementar ponte básica de áudio, input e clipboard entre Android e a sessão Linux
+- [ ] Implementar backup, restore e recovery/rollback de instalações de rootfs
+- [ ] Implementar Performance Manager, monitor FPS/sessão e diagnóstico técnico local estruturado
+- [x] Ampliar testes unitários para seleção de PRoot, extração ZIP segura, path traversal, rootfs sem extensão e smoke test de sessão
+- [ ] Executar build debug e release, testes e validação de assinatura do APK com logs incluídos nos assets
+- [ ] Gerar código-fonte, APK e assets da release v0.0.1-beta
+- [ ] Publicar a tag v0.0.1-beta no GitHub com código-fonte, APK, assets, logs e release notes corretos

@@ -42,17 +42,13 @@ class DownloadManager(context: Context) {
             ?: return@withContext DownloadResult.Failure("URL inválida")
         if (!isAllowedHttpsUrl(url)) return@withContext DownloadResult.Failure("A fonte precisa usar HTTPS")
 
-        val target = File(root, "${component.id}.download")
+        val suffix = downloadSuffix(uri.path)
+        val target = File(root, "${component.id}$suffix")
         val temp = File(root, "${component.id}.part")
-        val connection = runCatching { uri.toURL().openConnection() as HttpURLConnection }.getOrElse {
+        val connection = runCatching { openSecureConnection(uri) }.getOrElse {
             return@withContext DownloadResult.Failure("Não foi possível abrir a fonte: ${it.message}")
         }
         try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 60_000
-            connection.instanceFollowRedirects = true
-            connection.connect()
             if (connection.responseCode !in 200..299) {
                 return@withContext DownloadResult.Failure("Fonte retornou HTTP ${connection.responseCode}")
             }
@@ -83,4 +79,36 @@ class DownloadManager(context: Context) {
     }
 
     fun installedFiles(): List<File> = root.listFiles()?.filter(File::isFile).orEmpty()
+
+    private fun openSecureConnection(initial: URI): HttpURLConnection {
+        var current = initial
+        repeat(6) { attempt ->
+            require(isAllowedHttpsUrl(current.toString())) { "Redirecionamento não seguro bloqueado" }
+            val connection = current.toURL().openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 60_000
+            connection.instanceFollowRedirects = false
+            connection.connect()
+            if (connection.responseCode !in 300..399) return connection
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            require(!location.isNullOrBlank()) { "Redirecionamento sem destino" }
+            current = current.resolve(location)
+            require(attempt < 5) { "Muitos redirecionamentos" }
+        }
+        error("Muitos redirecionamentos")
+    }
+
+    private fun downloadSuffix(path: String): String = when {
+        path.endsWith(".tar.gz", true) -> ".tar.gz"
+        path.endsWith(".tar.xz", true) -> ".tar.xz"
+        path.endsWith(".tar.zst", true) -> ".tar.zst"
+        path.endsWith(".tgz", true) -> ".tgz"
+        path.endsWith(".txz", true) -> ".txz"
+        path.endsWith(".tar", true) -> ".tar"
+        path.endsWith(".zip", true) -> ".zip"
+        path.endsWith(".apk", true) -> ".apk"
+        else -> ".download"
+    }
 }
