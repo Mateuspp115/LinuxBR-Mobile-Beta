@@ -36,7 +36,7 @@ O monitor de FPS mede os frames da própria interface Android. Ele não estima F
 
 > O APK foi assinado com a chave de teste **LinuxBR Mobile Test**. Essa chave não deve ser utilizada como chave de produção.
 
-O SHA-256 do APK final é `a0f8c44e4e8869134ad36573f43054ce57b13cc4454ad35c8fb31736540d0da2`; os logs de build e assinatura acompanham os assets desta release.
+O SHA-256 do APK final é `4d9d4b1db75a58cce089b75fef65e62a4d94dda9f9520c0f2d2be8ff13439bc0`; os logs de build e assinatura acompanham os assets desta release.
 
 ## Referências
 
