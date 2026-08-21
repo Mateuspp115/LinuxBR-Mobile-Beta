@@ -1,4 +1,4 @@
-# Project TODO — LinuxBR Mobile v0.0.3
+# Project TODO — LinuxBR Mobile v0.0.4
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
@@ -46,3 +46,12 @@
 - [x] Criar catálogo de drivers e runtimes com versões separadas, resolução por GitHub Releases e download sob demanda
 - [x] Filtrar aplicativos exibidos no hub pelas configurações e compatibilidade do ambiente ativo
 - [x] Testar, assinar e publicar a release oficial v0.0.3 com APKs, fonte, ativos e checksums
+- [x] Corrigir logo com Coil centralizado e exibição integral no splash, cabeçalho e ícone
+- [x] Forçar paisagem imersiva e ocultar barras e botões de sistema durante o uso do app
+- [x] Criar splash adaptativa com estrelas azuis, brilho e pré-carregamento de dados não críticos
+- [x] Bloquear o hub até a conclusão da instalação obrigatória e exibir progresso, tamanho e percentual de downloads
+- [x] Tornar ações do menu conectadas a estados persistentes e dados de downloads reais
+- [x] Testar e publicar a correção em uma nova release oficial
+- [x] Atualizar metadados, documentação e artefatos para a versão 0.0.4
+- [x] Validar geometricamente a máscara adaptativa renderizada, confirmando a logo inteira na área segura; emulador Android indisponível neste ambiente
+- [ ] Sincronizar novamente a correção do ícone e do checklist à tag v0.0.4, ao ZIP de fonte, checksums e ativos publicados
