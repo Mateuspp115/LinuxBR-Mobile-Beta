@@ -38,11 +38,11 @@
 - [x] Atualizar o aplicativo, documentação e artefatos para a versão 0.0.2
 - [x] Gerar APKs assinados e publicar a tag v0.0.2 com fonte, ativos e checksums
 - [x] Converter a publicação v0.0.2 de pré-release para release oficial no GitHub
-- [ ] Atualizar aplicativo e documentação para versionCode 3, versionName 0.0.3 e tag v0.0.3
-- [ ] Corrigir enquadramento da logo para exibir integralmente o desenho no cabeçalho e ícone adaptativo
-- [ ] Fixar a orientação da atividade principal em modo paisagem
-- [ ] Remover a interface atual e criar hub em paisagem com menu lateral deslizável, áreas Aplicativos, Linux e Configurações
-- [ ] Criar tela de instalação inicial de componentes essenciais com progresso e persistência de estado
-- [ ] Criar catálogo de drivers e runtimes com versões separadas, resolução por GitHub Releases e download sob demanda
-- [ ] Filtrar aplicativos exibidos no hub pelas configurações e compatibilidade do ambiente ativo
-- [ ] Testar, assinar e publicar a release oficial v0.0.3 com APKs, fonte, ativos e checksums
+- [x] Atualizar aplicativo e documentação para versionCode 3, versionName 0.0.3 e tag v0.0.3
+- [x] Corrigir enquadramento da logo para exibir integralmente o desenho no cabeçalho e ícone adaptativo
+- [x] Fixar a orientação da atividade principal em modo paisagem
+- [x] Remover a interface atual e criar hub em paisagem com menu lateral deslizável, áreas Aplicativos, Linux e Configurações
+- [x] Criar tela de instalação inicial de componentes essenciais com progresso e persistência de estado
+- [x] Criar catálogo de drivers e runtimes com versões separadas, resolução por GitHub Releases e download sob demanda
+- [x] Filtrar aplicativos exibidos no hub pelas configurações e compatibilidade do ambiente ativo
+- [x] Testar, assinar e publicar a release oficial v0.0.3 com APKs, fonte, ativos e checksums
