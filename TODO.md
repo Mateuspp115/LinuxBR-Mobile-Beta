@@ -1,4 +1,4 @@
-# Project TODO — LinuxBR Mobile v0.0.1-beta
+# Project TODO — LinuxBR Mobile v0.0.2
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
@@ -35,5 +35,5 @@
 - [x] Atualizar checklist e release notes para declarar apenas capacidades comprovadas
 - [x] Executar testes, build release, assinatura e atualizar a pré-release v0.0.1-beta com os novos artefatos
 - [x] Substituir a logo pela imagem fornecida, redimensionada para 1080p com transparência preservada
-- [ ] Atualizar o aplicativo, documentação e artefatos para a versão 0.0.2
-- [ ] Gerar APKs assinados e publicar a tag v0.0.2 com fonte, ativos e checksums
+- [x] Atualizar o aplicativo, documentação e artefatos para a versão 0.0.2
+- [x] Gerar APKs assinados e publicar a tag v0.0.2 com fonte, ativos e checksums
