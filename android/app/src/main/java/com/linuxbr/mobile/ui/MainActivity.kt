@@ -1,6 +1,9 @@
 package com.linuxbr.mobile.ui
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Build
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,9 +12,12 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -20,6 +26,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
@@ -51,6 +58,8 @@ import com.linuxbr.mobile.runtime.RuntimeInstallationWorker
 import com.linuxbr.mobile.runtime.RuntimeOperationStateStore
 import com.linuxbr.mobile.runtime.SharedStorageBridge
 import com.linuxbr.mobile.runtime.LinuxSessionFactory
+import com.linuxbr.mobile.runtime.GraphicsBackend
+import com.linuxbr.mobile.runtime.RuntimeMaintenanceWorker
 import com.linuxbr.mobile.terminal.TerminalSessionManager
 import kotlinx.coroutines.launch
 import java.io.File
@@ -84,6 +93,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        enterImmersiveLandscape()
         window.statusBarColor = background
         window.navigationBarColor = background
         diagnostics = DeviceDiagnosticsReader.read(this)
@@ -101,7 +112,12 @@ class MainActivity : AppCompatActivity() {
         val restored = LinuxEnvironmentStartup(environments).restoreActiveId(installed)
             ?: preferences().getString("active_environment_id", null)
         activeEnvironmentId = LinuxEnvironmentLaunchResolver.activeId(restored, selectedDistribution?.id, installed)
-        routeStart()
+        showSplash()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterImmersiveLandscape()
     }
 
     override fun onDestroy() {
@@ -117,6 +133,55 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showSplash() {
+        val darkMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_NO
+        val splashBackground = if (darkMode) Color.BLACK else Color.WHITE
+        val root = FrameLayout(this).apply { setBackgroundColor(splashBackground) }
+        val starColor = Color.rgb(83, 117, 255)
+        listOf(0.08f to 0.16f, 0.22f to 0.73f, 0.72f to 0.18f, 0.86f to 0.68f, 0.58f to 0.82f, 0.39f to 0.28f).forEachIndexed { index, (x, y) ->
+            root.addView(TextView(this).apply {
+                text = if (index % 2 == 0) "✦" else "·"
+                textSize = if (index % 2 == 0) 20f else 30f
+                setTextColor(starColor)
+                alpha = 0.35f
+                animate().alpha(0.95f).setDuration(650L + index * 110L).setStartDelay(index * 85L).withEndAction {
+                    animate().alpha(0.28f).setDuration(750L).start()
+                }.start()
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = (resources.displayMetrics.widthPixels * x).toInt()
+                topMargin = (resources.displayMetrics.heightPixels * y).toInt()
+            })
+        }
+        val logo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            adjustViewBounds = true
+            contentDescription = "Logo LinuxBR Mobile centralizada"
+            load(R.drawable.linuxbr_mobile_logo) {
+                crossfade(220)
+                placeholder(R.drawable.linuxbr_logo_frame)
+                error(R.drawable.linuxbr_logo_frame)
+            }
+            alpha = 0f
+            animate().alpha(1f).setDuration(380L).setStartDelay(130L).start()
+        }
+        root.addView(logo, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER))
+        root.addView(label("LinuxBR Mobile", 19f, if (darkMode) text else background).apply { typeface = Typeface.DEFAULT_BOLD }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply { bottomMargin = dp(44) })
+        setContentView(root)
+        lifecycleScope.launch {
+            preloadNonCriticalData()
+            root.postDelayed({ routeStart() }, 1_050L)
+        }
+    }
+
+    private suspend fun preloadNonCriticalData() {
+        runCatching {
+            rootfsManager.list()
+            HubCatalog.applications.size
+            HubCatalog.versionedComponents.size
+        }
+    }
+
     private fun showWelcome() {
         renderFullscreen("LinuxBR Mobile") { body ->
             introCard(body, "Antes de começar", "LinuxBR Mobile prepara ambientes Linux no Android com downloads sob demanda. PRoot, rootfs, drivers e runtimes não são incluídos no APK.", warning)
@@ -129,13 +194,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSystemInstaller() {
-        renderShell("Instalar arquivos do sistema", Destination.INSTALL) { body ->
-            val installed = prootManager.installed() != null
-            introCard(body, "Preparando o LinuxBR", "Esta etapa baixa somente o runtime essencial PRoot para a ABI ${diagnostics.abi}. Rootfs, desktops, drivers e runtimes extras continuam sendo escolhidos e baixados depois.", accent)
-            val progress = card(body)
-            progress.addView(label(if (installed) "✓ Runtime essencial pronto" else "○ Baixando runtime essencial", 18f, if (installed) success else warning))
-            progress.addView(label(if (installed) "PRoot validado para ${diagnostics.abi}. Agora escolha uma distribuição no menu Linux." else "A instalação é persistente. Você pode abrir o hub enquanto o download termina e voltar a esta tela para verificar.", 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
+        renderFullscreen("Instalando arquivos do sistema") { body ->
+            val health = RuntimeHealthEngine.assess(prootManager.installed(), activeRootfs(), activeEnvironmentId, storageBridge.sourceDirectory())
             val operation = operations.load()
+            val driverReady = preferences().getBoolean("default_driver_ready", false) ||
+                (operation?.operationId == "maintenance-graphics" && operation.stage.name == "READY")
+            if (driverReady) preferences().edit().putBoolean("default_driver_ready", true).apply()
+            introCard(body, "Preparando o LinuxBR", "O hub será liberado somente após o runtime PRoot, um rootfs Linux e o perfil gráfico padrão serem preparados. Componentes opcionais ficam disponíveis depois, sob demanda.", accent)
+            val progress = card(body)
+            progress.addView(label(if (health.ready && driverReady) "✓ Arquivos do sistema prontos" else "○ Instalando arquivos do sistema", 18f, if (health.ready && driverReady) success else warning))
+            progress.addView(label("1. PRoot: ${if (health.prootReady) "pronto" else "pendente"}\n2. Rootfs Linux: ${if (health.rootfsReady) "pronto" else "pendente"}\n3. Perfil gráfico: ${if (driverReady) "pronto" else "pendente"}", 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
                 isIndeterminate = operation?.totalBytes ?: -1L <= 0L
@@ -143,31 +211,53 @@ class MainActivity : AppCompatActivity() {
             }
             progress.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply { setMargins(0, dp(12), 0, 0) })
             operation?.let { state ->
-                progress.addView(label("${state.stage}: ${state.message}", 13f, muted).apply { setPadding(0, dp(10), 0, 0) })
+                val percentage = if (state.totalBytes > 0L) " • ${(state.progressFraction * 100).toInt()}% de ${formatSize(state.totalBytes)}" else ""
+                progress.addView(label("${state.stage}: ${state.message}$percentage", 13f, muted).apply { setPadding(0, dp(10), 0, 0) })
             }
-            if (!installed && !preferences().getBoolean("bootstrap_started", false)) {
+            if (!health.prootReady && !preferences().getBoolean("bootstrap_started", false)) {
                 preferences().edit().putBoolean("bootstrap_started", true).apply()
                 RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
             }
-            addButton(body, if (installed) "Concluir e abrir hub" else "Verificar progresso", true) {
-                if (prootManager.installed() != null) {
-                    preferences().edit().putBoolean("system_bootstrap_complete", true).apply()
-                    showHub()
-                } else showSystemInstaller()
-            }
-            LinuxCatalog.distributions.firstOrNull { it.id == "debian-arm64" && it.architecture == diagnostics.abi }?.let { distro ->
-                addButton(body, "Instalar perfil Linux essencial (${distro.name})") {
-                    selectedDistribution = distro
-                    preferences().edit().putString("selected_distribution", distro.id).apply()
-                    RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
-                    toast("Perfil essencial agendado: PRoot e ${distro.name}. Drivers e runtimes adicionais continuam sob demanda.")
+            if (!health.prootReady && operation?.stage?.name == "FAILED") {
+                addButton(body, "Tentar baixar PRoot novamente", true) {
+                    preferences().edit().putBoolean("bootstrap_started", true).apply()
+                    RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
+                    showSystemInstaller()
                 }
             }
-            addButton(body, "Abrir hub sem aguardar") { showHub() }
+            if (!health.rootfsReady && health.prootReady) {
+                LinuxCatalog.distributions.firstOrNull { it.id == "debian-arm64" && it.architecture == diagnostics.abi }?.let { distro ->
+                    if (!preferences().getBoolean("essential_rootfs_started", false)) {
+                        preferences().edit().putBoolean("essential_rootfs_started", true).putString("selected_distribution", distro.id).apply()
+                        selectedDistribution = distro
+                        RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
+                    }
+                    addButton(body, "Reiniciar download do perfil essencial (${distro.name})") {
+                        RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
+                        showSystemInstaller()
+                    }
+                }
+            } else if (!preferences().getBoolean("default_driver_started", false)) {
+                preferences().edit().putBoolean("default_driver_started", true).apply()
+                RuntimeMaintenanceWorker.enqueueGraphics(this, diagnostics.abi, GraphicsBackend.OPENGL)
+            }
+            if (health.ready && driverReady) {
+                preferences().edit().putBoolean("system_bootstrap_complete", true).apply()
+                addButton(body, "Abrir hub", true) { showHub() }
+            } else {
+                addButton(body, "Atualizar progresso") { showSystemInstaller() }
+                body.postDelayed({
+                    if (!isFinishing && !isDestroyed && !preferences().getBoolean("system_bootstrap_complete", false)) showSystemInstaller()
+                }, 2_500L)
+            }
         }
     }
 
     private fun showHub() {
+        if (!preferences().getBoolean("system_bootstrap_complete", false)) {
+            showSystemInstaller()
+            return
+        }
         renderShell("Hub de aplicativos", Destination.HUB) { body ->
             val compatibility = currentCompatibility()
             val health = RuntimeHealthEngine.assess(prootManager.installed(), activeRootfs(), activeEnvironmentId, storageBridge.sourceDirectory())
@@ -293,13 +383,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadAsset(source: VersionedComponentSource, release: String, asset: ReleaseAsset) {
+        val progressLabel = TextView(this).apply {
+            setTextColor(this@MainActivity.text)
+            text = "Preparando ${asset.name}\n0% de ${formatSize(asset.sizeBytes)}"
+        }
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = asset.sizeBytes <= 0L
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(10), dp(22), dp(8))
+            addView(progressLabel)
+            addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)).apply { setMargins(0, dp(16), 0, 0) })
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Baixando ${source.title}").setView(panel).setCancelable(false).create()
+        dialog.show()
         lifecycleScope.launch {
-            toast("Iniciando download de $release…")
             val component = RemoteComponent("${source.id}-${release}", source.title, source.description, source.repositoryUrl, asset.downloadUrl, setOf(diagnostics.abi))
-            when (val result = downloads.download(component) { progress -> runOnUiThread { title = "Baixando ${(progress.fraction * 100).toInt()}%" } }) {
-                is DownloadResult.Success -> toast("${source.title} salvo em ${result.file.name}")
-                is DownloadResult.NeedsRepository -> toast("Nenhum ativo direto foi disponibilizado para esta versão.")
-                is DownloadResult.Failure -> toast(result.message)
+            when (val result = downloads.download(component) { progress -> runOnUiThread {
+                progressBar.isIndeterminate = progress.totalBytes <= 0L
+                progressBar.progress = (progress.fraction * 100).toInt()
+                progressLabel.text = "${progressBar.progress}% • ${formatSize(progress.downloadedBytes)} de ${formatSize(progress.totalBytes)}"
+            } }) {
+                is DownloadResult.Success -> {
+                    preferences().edit().putString("downloaded_${source.id}", release).apply()
+                    dialog.dismiss()
+                    toast("${source.title} ${release} salvo em ${result.file.name}")
+                }
+                is DownloadResult.NeedsRepository -> {
+                    dialog.dismiss()
+                    toast("Nenhum ativo direto foi disponibilizado para esta versão.")
+                }
+                is DownloadResult.Failure -> {
+                    dialog.dismiss()
+                    toast(result.message)
+                }
             }
         }
     }
@@ -416,12 +535,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun logoView(size: Int) = ImageView(this).apply {
-        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.linuxbr_logo_frame)
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        scaleType = ImageView.ScaleType.FIT_CENTER
         adjustViewBounds = true
         contentDescription = "Logo LinuxBR Mobile completa"
         load(R.drawable.linuxbr_mobile_logo) { crossfade(160); placeholder(R.drawable.linuxbr_logo_frame); error(R.drawable.linuxbr_logo_frame) }
-        setPadding(dp(3), dp(3), dp(3), dp(3))
+        setPadding(0, 0, 0, 0)
     }
 
     private fun navigationButton(parent: LinearLayout, title: String, selected: Boolean, onClick: () -> Unit) {
@@ -487,6 +605,18 @@ class MainActivity : AppCompatActivity() {
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun formatSize(bytes: Long) = if (bytes <= 0) "tamanho não informado" else if (bytes < 1_048_576) "${bytes / 1024} KB" else "%.1f MB".format(bytes / 1_048_576.0)
+
+    private fun enterImmersiveLandscape() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+    }
 
     private fun currentCompatibility(): HubCompatibility = HubCompatibility(
         linuxReady = prootManager.installed() != null && activeRootfs() != null,
