@@ -33,4 +33,7 @@
 - [x] Reestruturar a integração Termux:X11 para distinguir Android, companion Termux e rootfs Linux
 - [x] Corrigir pré-requisitos e matriz de compatibilidade de FEX, Box64 e Box86, mantendo recursos parciais documentados
 - [x] Atualizar checklist e release notes para declarar apenas capacidades comprovadas
-- [ ] Executar testes, build release, assinatura e atualizar a pré-release v0.0.1-beta com os novos artefatos
+- [x] Executar testes, build release, assinatura e atualizar a pré-release v0.0.1-beta com os novos artefatos
+- [x] Substituir a logo pela imagem fornecida, redimensionada para 1080p com transparência preservada
+- [ ] Atualizar o aplicativo, documentação e artefatos para a versão 0.0.2
+- [ ] Gerar APKs assinados e publicar a tag v0.0.2 com fonte, ativos e checksums
