@@ -2,6 +2,8 @@ package com.linuxbr.mobile
 
 import com.linuxbr.mobile.data.RootfsValidator
 import com.linuxbr.mobile.data.LinuxCatalog
+import com.linuxbr.mobile.data.HubCatalog
+import com.linuxbr.mobile.data.HubCompatibility
 import com.linuxbr.mobile.runtime.DesktopEnvironment
 import com.linuxbr.mobile.runtime.LinuxPackageManager
 import com.linuxbr.mobile.runtime.CompatibilityRuntime
@@ -553,5 +555,37 @@ class DownloadAndRootfsTest {
         } finally {
             manager.close(session)
         }
+    }
+
+    @Test
+    fun `hub oculta aplicativos gráficos até desktop ser configurado`() {
+        val profile = HubCompatibility(
+            linuxReady = true,
+            desktopConfigured = false,
+            abi = "arm64-v8a",
+            gpuFamily = "Adreno",
+        )
+
+        val terminal = HubCatalog.applications.first { it.id == "terminal" }
+        val files = HubCatalog.applications.first { it.id == "arquivos" }
+
+        assertTrue(profile.supports(terminal))
+        assertFalse(profile.supports(files))
+    }
+
+    @Test
+    fun `catálogo versionado seleciona ativo de driver marcado e compatível`() {
+        val resolver = GitHubReleaseResolver()
+        val selected = resolver.chooseForCatalog(
+            listOf(
+                ReleaseAsset("turnip-vulkan-arm64.zip", "https://example.org/turnip-arm64.zip", 12L),
+                ReleaseAsset("turnip-vulkan-x86_64.zip", "https://example.org/turnip-x86_64.zip", 12L),
+                ReleaseAsset("notes.txt", "https://example.org/notes.txt", 12L),
+            ),
+            "arm64-v8a",
+            setOf("turnip"),
+        )
+
+        assertEquals("turnip-vulkan-arm64.zip", selected?.name)
     }
 }

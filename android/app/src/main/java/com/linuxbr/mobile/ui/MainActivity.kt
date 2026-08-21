@@ -1,150 +1,107 @@
 package com.linuxbr.mobile.ui
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
-import androidx.activity.ComponentActivity
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
-import androidx.core.app.ActivityCompat
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.lifecycleScope
+import coil.load
 import com.linuxbr.mobile.R
+import com.linuxbr.mobile.data.HubApplication
+import com.linuxbr.mobile.data.HubCatalog
+import com.linuxbr.mobile.data.HubCompatibility
 import com.linuxbr.mobile.data.LinuxCatalog
 import com.linuxbr.mobile.data.LinuxDistribution
-import com.linuxbr.mobile.data.RootfsInspection
+import com.linuxbr.mobile.data.RemoteComponent
 import com.linuxbr.mobile.data.RootfsValidator
+import com.linuxbr.mobile.data.VersionedComponentSource
 import com.linuxbr.mobile.download.DownloadManager
-import com.linuxbr.mobile.download.DownloadProgress
 import com.linuxbr.mobile.download.DownloadResult
+import com.linuxbr.mobile.download.GitHubReleaseResolver
+import com.linuxbr.mobile.download.ReleaseAsset
 import com.linuxbr.mobile.hardware.DeviceDiagnostics
 import com.linuxbr.mobile.hardware.DeviceDiagnosticsReader
-import com.linuxbr.mobile.runtime.ProotInstallResult
-import com.linuxbr.mobile.runtime.ProotRuntimeManager
-import com.linuxbr.mobile.runtime.RootfsInstallResult
-import com.linuxbr.mobile.runtime.RootfsManager
-import com.linuxbr.mobile.runtime.SharedStorageBridge
-import com.linuxbr.mobile.runtime.DesktopEnvironment
-import com.linuxbr.mobile.runtime.LinuxPackageManager
-import com.linuxbr.mobile.runtime.CompatibilityRuntime
-import com.linuxbr.mobile.runtime.CompatibilityRuntimeManager
-import com.linuxbr.mobile.runtime.TermuxX11Manager
-import com.linuxbr.mobile.runtime.GraphicsRuntimeManager
-import com.linuxbr.mobile.runtime.AndroidLinuxBridge
-import com.linuxbr.mobile.runtime.RootfsBackupManager
-import com.linuxbr.mobile.runtime.RootfsBackupResult
-import com.linuxbr.mobile.runtime.PerformanceMonitor
-import com.linuxbr.mobile.runtime.FpsMonitor
-import com.linuxbr.mobile.runtime.LinuxEnvironmentStateStore
+import com.linuxbr.mobile.runtime.LinuxEnvironmentLaunchResolver
 import com.linuxbr.mobile.runtime.LinuxEnvironmentResolver
 import com.linuxbr.mobile.runtime.LinuxEnvironmentStartup
-import com.linuxbr.mobile.runtime.LinuxEnvironmentLaunchResolver
-import com.linuxbr.mobile.runtime.LinuxSessionFactory
+import com.linuxbr.mobile.runtime.LinuxEnvironmentStateStore
+import com.linuxbr.mobile.runtime.ProotRuntimeManager
+import com.linuxbr.mobile.runtime.RootfsManager
 import com.linuxbr.mobile.runtime.RuntimeHealthEngine
 import com.linuxbr.mobile.runtime.RuntimeInstallationWorker
-import com.linuxbr.mobile.runtime.RuntimeMaintenanceWorker
 import com.linuxbr.mobile.runtime.RuntimeOperationStateStore
+import com.linuxbr.mobile.runtime.SharedStorageBridge
+import com.linuxbr.mobile.runtime.LinuxSessionFactory
 import com.linuxbr.mobile.terminal.TerminalSessionManager
-import coil.load
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var content: LinearLayout
-    private lateinit var diagnostics: DeviceDiagnostics
-    private lateinit var downloadManager: DownloadManager
-    private lateinit var releaseResolver: com.linuxbr.mobile.download.GitHubReleaseResolver
-    private lateinit var terminalManager: TerminalSessionManager
-    private lateinit var rootfsManager: RootfsManager
-    private lateinit var prootRuntimeManager: ProotRuntimeManager
-    private lateinit var sharedStorageBridge: SharedStorageBridge
-    private lateinit var linuxPackageManager: LinuxPackageManager
-    private lateinit var compatibilityRuntimeManager: CompatibilityRuntimeManager
-    private lateinit var termuxX11Manager: TermuxX11Manager
-    private lateinit var graphicsRuntimeManager: GraphicsRuntimeManager
-    private lateinit var androidLinuxBridge: AndroidLinuxBridge
-    private lateinit var rootfsBackupManager: RootfsBackupManager
-    private lateinit var performanceMonitor: PerformanceMonitor
-    private lateinit var environmentStateStore: LinuxEnvironmentStateStore
-    private lateinit var runtimeOperationStateStore: RuntimeOperationStateStore
-    private lateinit var sessionFactory: LinuxSessionFactory
-    private val fpsMonitor = FpsMonitor()
-    private var terminalSession: TerminalSessionManager.Session? = null
-    private var selectedDistribution: LinuxDistribution? = null
-    private var activeEnvironmentId: String? = null
-    private var importInspection: RootfsInspection? = null
-    private var importedRootfsFile: File? = null
+    private enum class Destination { HUB, LINUX, SETTINGS, INSTALL }
 
-    private val background = Color.rgb(10, 15, 20)
-    private val surface = Color.rgb(18, 26, 34)
-    private val surfaceHigh = Color.rgb(27, 39, 50)
-    private val text = Color.rgb(244, 247, 250)
-    private val muted = Color.rgb(158, 173, 185)
-    private val accent = Color.rgb(139, 233, 167)
-    private val warning = Color.rgb(246, 200, 110)
-    private val error = Color.rgb(255, 142, 142)
+    private lateinit var diagnostics: DeviceDiagnostics
+    private lateinit var downloads: DownloadManager
+    private lateinit var releases: GitHubReleaseResolver
+    private lateinit var rootfsManager: RootfsManager
+    private lateinit var prootManager: ProotRuntimeManager
+    private lateinit var environments: LinuxEnvironmentStateStore
+    private lateinit var operations: RuntimeOperationStateStore
+    private lateinit var storageBridge: SharedStorageBridge
+    private lateinit var terminalManager: TerminalSessionManager
+    private lateinit var sessionFactory: LinuxSessionFactory
+    private var activeEnvironmentId: String? = null
+    private var selectedDistribution: LinuxDistribution? = null
+    private var terminalSession: TerminalSessionManager.Session? = null
+    private var importedRootfs: File? = null
+
+    private val background = Color.rgb(12, 18, 24)
+    private val surface = Color.rgb(24, 34, 44)
+    private val surfaceHigh = Color.rgb(42, 57, 70)
+    private val text = Color.rgb(242, 246, 252)
+    private val muted = Color.rgb(170, 184, 198)
+    private val accent = Color.rgb(80, 102, 244)
+    private val success = Color.rgb(114, 224, 158)
+    private val warning = Color.rgb(247, 194, 100)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = background
         window.navigationBarColor = background
-        downloadManager = DownloadManager(this)
-        releaseResolver = com.linuxbr.mobile.download.GitHubReleaseResolver()
+        diagnostics = DeviceDiagnosticsReader.read(this)
+        downloads = DownloadManager(this)
+        releases = GitHubReleaseResolver()
+        rootfsManager = RootfsManager(this)
+        prootManager = ProotRuntimeManager(this)
+        environments = LinuxEnvironmentStateStore(this)
+        operations = RuntimeOperationStateStore(this)
+        storageBridge = SharedStorageBridge(this)
         terminalManager = TerminalSessionManager()
         sessionFactory = LinuxSessionFactory(terminalManager)
-        rootfsManager = RootfsManager(this)
-        prootRuntimeManager = ProotRuntimeManager(this)
-        sharedStorageBridge = SharedStorageBridge(this)
-        linuxPackageManager = LinuxPackageManager(terminalManager)
-        compatibilityRuntimeManager = CompatibilityRuntimeManager(terminalManager, this)
-        termuxX11Manager = TermuxX11Manager(this)
-        graphicsRuntimeManager = GraphicsRuntimeManager()
-        androidLinuxBridge = AndroidLinuxBridge(this, sharedStorageBridge.sourceDirectory())
-        rootfsBackupManager = RootfsBackupManager(this, rootfsManager)
-        performanceMonitor = PerformanceMonitor(this)
-        environmentStateStore = LinuxEnvironmentStateStore(this)
-        runtimeOperationStateStore = RuntimeOperationStateStore(this)
-        diagnostics = DeviceDiagnosticsReader.read(this)
-        selectedDistribution = getPreferences(MODE_PRIVATE).getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
-        val installedEnvironments = rootfsManager.list()
-        val restoredEnvironmentId = LinuxEnvironmentStartup(environmentStateStore).restoreActiveId(installedEnvironments)
-            ?: getPreferences(MODE_PRIVATE).getString("active_environment_id", null)
-        activeEnvironmentId = LinuxEnvironmentLaunchResolver.activeId(
-            restoredEnvironmentId,
-            selectedDistribution?.id,
-            installedEnvironments,
-        )
-        if (activeEnvironmentId == null) {
-            val legacy = installedEnvironments.singleOrNull()?.id
-            legacy?.let(::activateEnvironment)
-        } else if (activeEnvironmentId != restoredEnvironmentId) {
-            activeEnvironmentId?.let(::activateEnvironment)
-        }
-        if (getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false)) showDashboard() else showWelcome()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        fpsMonitor.start()
-    }
-
-    override fun onPause() {
-        fpsMonitor.stop()
-        super.onPause()
+        selectedDistribution = preferences().getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
+        val installed = rootfsManager.list()
+        val restored = LinuxEnvironmentStartup(environments).restoreActiveId(installed)
+            ?: preferences().getString("active_environment_id", null)
+        activeEnvironmentId = LinuxEnvironmentLaunchResolver.activeId(restored, selectedDistribution?.id, installed)
+        routeStart()
     }
 
     override fun onDestroy() {
@@ -152,677 +109,411 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun showDashboard() {
-        showDiagnosis()
-    }
-
-    private fun reset(title: String): ScrollView {
-        content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(24))
-            setBackgroundColor(this@MainActivity.background)
-        }
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(16))
-        }
-        val logo = ImageView(this).apply {
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.linuxbr_logo_frame)
-            clipToOutline = true
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            contentDescription = "Logo LinuxBR Mobile"
-            load(R.drawable.linuxbr_mobile_logo) {
-                crossfade(180)
-                placeholder(R.drawable.linuxbr_logo_frame)
-                error(R.drawable.linuxbr_logo_frame)
-            }
-        }
-        headerRow.addView(logo, LinearLayout.LayoutParams(dp(54), dp(54)))
-        val header = TextView(this).apply {
-            text = title
-            textSize = 25f
-            setTextColor(this@MainActivity.text)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(dp(14), 0, 0, 0)
-        }
-        headerRow.addView(header, LinearLayout.LayoutParams(0, -2, 1f))
-        content.addView(headerRow, LinearLayout.LayoutParams(-1, -2))
-        return ScrollView(this).apply {
-            setBackgroundColor(this@MainActivity.background)
-            addView(content)
-            setFillViewport(true)
+    private fun routeStart() {
+        when {
+            !preferences().getBoolean("scope_acknowledged", false) -> showWelcome()
+            !preferences().getBoolean("system_bootstrap_complete", false) -> showSystemInstaller()
+            else -> showHub()
         }
     }
-
-    private fun text(value: String, size: Float = 15f, color: Int = text): TextView = TextView(this).apply {
-        this.text = value
-        textSize = size
-        setTextColor(color)
-        setLineSpacing(0f, 1.18f)
-    }
-
-    private fun card(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(15), dp(16), dp(15))
-        setBackgroundColor(surface)
-        content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(12)) })
-    }
-
-    private fun action(label: String, onClick: () -> Unit, primary: Boolean = false): Button = Button(this).apply {
-        text = label
-        textSize = 14f
-        isAllCaps = false
-        setTextColor(if (primary) this@MainActivity.background else accent)
-        setBackgroundColor(if (primary) accent else surfaceHigh)
-        setOnClickListener { onClick() }
-        content.addView(this, LinearLayout.LayoutParams(-1, dp(50)).apply { setMargins(0, dp(8), 0, 0) })
-    }
-
-    private fun addBack(onClick: () -> Unit) { action("← Voltar", onClick) }
 
     private fun showWelcome() {
-        val view = reset("LinuxBR Mobile")
-        val intro = card()
-        intro.addView(text("Linux completo no Android, com instalação orientada e componentes obtidos sob demanda.", 17f))
-        intro.addView(text("O APK não inclui Termux, PRoot, rootfs, drivers ou desktops pesados. Esses componentes serão selecionados e obtidos de fontes externas conforme o dispositivo e a escolha do usuário.", 14f, muted).apply { setPadding(0, dp(10), 0, 0) })
-        val notice = card()
-        notice.addView(text(getString(R.string.scope_warning_title), 18f, warning))
-        notice.addView(text(getString(R.string.scope_warning_body), 14f).apply { setPadding(0, dp(8), 0, 0) })
-        action(getString(R.string.continue_label), {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("scope_acknowledged", true).apply()
-            showDiagnosis()
-        }, true)
-        setContentView(view)
-    }
-
-    private fun showDiagnosis() {
-        diagnostics = DeviceDiagnosticsReader.read(this)
-        val view = reset(getString(R.string.diagnosis_title))
-        val info = card()
-        info.addView(text("Perfil recomendado", 18f, accent))
-        info.addView(text("${diagnostics.architecture} • ${diagnostics.abi}", 16f).apply { setPadding(0, dp(8), 0, 0) })
-        info.addView(text("${diagnostics.cpu}\n${diagnostics.cores} núcleos • ${diagnostics.ramAvailableMb} MB livres de ${diagnostics.ramTotalMb} MB\n${diagnostics.androidVersion}\nKernel: ${diagnostics.kernel}", 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
-        val gpu = card()
-        gpu.addView(text("Gráficos", 18f, accent))
-        gpu.addView(text("GPU detectada: ${diagnostics.gpu}\nFamília: ${diagnostics.gpuFamily}\nVulkan: ${if (diagnostics.vulkanSupported) "disponível" else "não confirmado"}\nBackend recomendado: ${diagnostics.recommendedGraphicsBackend}", 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
-        val storage = card()
-        storage.addView(text("Armazenamento", 18f, accent))
-        storage.addView(text(String.format(Locale.US, "%.1f GB livres de %.1f GB\nRoot detectado: %s", diagnostics.storageFreeGb, diagnostics.storageTotalGb, if (diagnostics.rootDetected) "sim" else "não confirmado"), 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
-        action(getString(R.string.next), { showDownloads() }, true)
-        addBack { showWelcome() }
-        setContentView(view)
-    }
-
-    private fun showDownloads() {
-        val view = reset(getString(R.string.downloads_title))
-        content.addView(text("Baixe somente os componentes escolhidos. Quando uma fonte não fornece um arquivo direto, o LinuxBR abre o repositório oficial para seleção manual.", 14f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        LinuxCatalog.components.filter { it.required }.forEach { component -> componentCard(component) }
-        content.addView(text("Camadas opcionais", 19f, accent).apply { setPadding(0, dp(10), 0, dp(8)) })
-        LinuxCatalog.components.filterNot { it.required }.forEach { component -> componentCard(component) }
-        action("Gerenciar drivers gráficos", { showDrivers() })
-        action("Ver checklist de instalação", { showInstallChecklist() })
-        action("Escolher distribuição", { showCatalog() }, true)
-        addBack { showDiagnosis() }
-        setContentView(view)
-    }
-
-    private fun componentCard(component: com.linuxbr.mobile.data.RemoteComponent) {
-        val box = card()
-        box.addView(text(component.title, 17f))
-        box.addView(text(component.description, 13f, muted).apply { setPadding(0, dp(6), 0, 0) })
-        box.addView(text("Arquiteturas: ${component.architectures.joinToString()}", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
-        val label = if (component.downloadUrl == null) "Buscar release oficial" else "Baixar componente"
-        val button = Button(this).apply {
-            text = label
-            isAllCaps = false
-            setTextColor(accent)
-            setBackgroundColor(surfaceHigh)
-            setOnClickListener {
-                downloadComponentOrResolve(component)
+        renderFullscreen("LinuxBR Mobile") { body ->
+            introCard(body, "Antes de começar", "LinuxBR Mobile prepara ambientes Linux no Android com downloads sob demanda. PRoot, rootfs, drivers e runtimes não são incluídos no APK.", warning)
+            introCard(body, "Modo paisagem", "O hub foi desenhado para telas horizontais, com acesso rápido a Aplicativos, Linux e Configurações.", accent)
+            addButton(body, "Continuar para instalação do sistema", true) {
+                preferences().edit().putBoolean("scope_acknowledged", true).apply()
+                showSystemInstaller()
             }
         }
-        box.addView(button, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(10), 0, 0) })
     }
 
-    private fun downloadComponentOrResolve(component: com.linuxbr.mobile.data.RemoteComponent) {
-        if (component.id == "proot-runtime") {
-            installProotRuntime()
-            return
-        }
-        if (component.downloadUrl != null) {
-            downloadComponent(component)
-            return
-        }
-        lifecycleScope.launch {
-            val assets = releaseResolver.latestAssets(component.repositoryUrl)
-            val asset = releaseResolver.chooseForAbi(assets, diagnostics.abi)
-            if (asset == null) {
-                openExternal(component.repositoryUrl)
-                android.widget.Toast.makeText(this@MainActivity, "Nenhum release compatível encontrado; abrindo o repositório oficial.", android.widget.Toast.LENGTH_LONG).show()
-                return@launch
+    private fun showSystemInstaller() {
+        renderShell("Instalar arquivos do sistema", Destination.INSTALL) { body ->
+            val installed = prootManager.installed() != null
+            introCard(body, "Preparando o LinuxBR", "Esta etapa baixa somente o runtime essencial PRoot para a ABI ${diagnostics.abi}. Rootfs, desktops, drivers e runtimes extras continuam sendo escolhidos e baixados depois.", accent)
+            val progress = card(body)
+            progress.addView(label(if (installed) "✓ Runtime essencial pronto" else "○ Baixando runtime essencial", 18f, if (installed) success else warning))
+            progress.addView(label(if (installed) "PRoot validado para ${diagnostics.abi}. Agora escolha uma distribuição no menu Linux." else "A instalação é persistente. Você pode abrir o hub enquanto o download termina e voltar a esta tela para verificar.", 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
+            val operation = operations.load()
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                isIndeterminate = operation?.totalBytes ?: -1L <= 0L
+                this.progress = ((operation?.progressFraction ?: 0f) * 100).toInt()
             }
-            val resolved = component.copy(downloadUrl = asset.downloadUrl, title = "${component.title} — ${asset.name}")
-            downloadComponent(resolved)
-        }
-    }
-
-    private fun installProotRuntime() {
-        RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
-        android.widget.Toast.makeText(this, "Instalação de PRoot agendada. O progresso fica disponível no checklist.", android.widget.Toast.LENGTH_LONG).show()
-    }
-
-    private fun downloadComponent(component: com.linuxbr.mobile.data.RemoteComponent) {
-        lifecycleScope.launch {
-            val result = downloadManager.download(component) { progress -> runOnUiThread { updateDownloadToast(progress) } }
-            val message = when (result) {
-                is DownloadResult.Success -> {
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("downloaded_${component.id}", true).apply()
-                    "${component.title} salvo em ${result.file.name}"
-                }
-                is DownloadResult.NeedsRepository -> "Selecione o arquivo no repositório oficial."
-                is DownloadResult.Failure -> result.message
+            progress.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply { setMargins(0, dp(12), 0, 0) })
+            operation?.let { state ->
+                progress.addView(label("${state.stage}: ${state.message}", 13f, muted).apply { setPadding(0, dp(10), 0, 0) })
             }
-            android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun updateDownloadToast(progress: DownloadProgress) {
-        val percent = if (progress.totalBytes > 0) " ${(progress.fraction * 100).toInt()}%" else ""
-        title = "Baixando…$percent"
-    }
-
-    private fun showCatalog() {
-        val view = reset(getString(R.string.catalog_title))
-        content.addView(text("As fontes abaixo são externas. O LinuxBR não hospeda e não empacota os rootfs.", 14f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        activeRootfs()?.let { content.addView(text("Ambiente ativo: ${it.id} • ${it.architecture}", 13f, accent).apply { setPadding(0, 0, 0, dp(10)) }) }
-        rootfsManager.list().takeIf { it.isNotEmpty() }?.let { environments ->
-            val installed = card()
-            installed.addView(text("Ambientes instalados", 16f, accent))
-            environments.forEach { environment ->
-                val select = Button(this).apply {
-                    text = if (environment.id == activeEnvironmentId) "${environment.id} (ativo)" else "Usar ${environment.id}"
-                    isAllCaps = false
-                    setOnClickListener { activateEnvironment(environment.id); showCatalog() }
-                }
-                installed.addView(select, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(0, dp(6), 0, 0) })
+            if (!installed && !preferences().getBoolean("bootstrap_started", false)) {
+                preferences().edit().putBoolean("bootstrap_started", true).apply()
+                RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
             }
-        }
-        LinuxCatalog.distributions.forEach { distro -> distributionCard(distro) }
-        action("Importar meu próprio Linux", { showImport() }, true)
-        action("Checklist de instalação", { showInstallChecklist() })
-        action("Configurar ambiente", { showSettings() })
-        addBack { showDownloads() }
-        setContentView(view)
-    }
-
-    private fun distributionCard(distro: LinuxDistribution) {
-        val box = card()
-        box.addView(text(distro.name, 18f, if (selectedDistribution?.id == distro.id) accent else this@MainActivity.text))
-        box.addView(text("${distro.version} • ${distro.architecture} • ${distro.sizeLabel}", 13f, muted).apply { setPadding(0, dp(6), 0, 0) })
-        box.addView(text(distro.compatibility, 13f, muted).apply { setPadding(0, dp(6), 0, 0) })
-        box.addView(text(distro.warning, 12f, warning).apply { setPadding(0, dp(6), 0, 0) })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val select = Button(this).apply {
-            text = if (selectedDistribution?.id == distro.id) "Selecionada" else getString(R.string.select)
-            isAllCaps = false
-            setTextColor(if (selectedDistribution?.id == distro.id) this@MainActivity.background else accent)
-            setBackgroundColor(if (selectedDistribution?.id == distro.id) accent else surfaceHigh)
-            setOnClickListener {
-                selectedDistribution = distro
-                getPreferences(MODE_PRIVATE).edit().putString("selected_distribution", distro.id).apply()
-                showCatalog()
+            addButton(body, if (installed) "Concluir e abrir hub" else "Verificar progresso", true) {
+                if (prootManager.installed() != null) {
+                    preferences().edit().putBoolean("system_bootstrap_complete", true).apply()
+                    showHub()
+                } else showSystemInstaller()
             }
-        }
-        row.addView(select, LinearLayout.LayoutParams(0, dp(46), 1f))
-        val source = Button(this).apply {
-            text = if (distro.downloadUrl == null) "Fonte" else getString(R.string.download)
-            isAllCaps = false
-            setTextColor(accent)
-            setBackgroundColor(surfaceHigh)
-            setOnClickListener { if (distro.downloadUrl == null) openExternal(distro.repositoryUrl) else downloadDistribution(distro) }
-        }
-        row.addView(source, LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(8), 0, 0, 0) })
-        box.addView(row, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(10), 0, 0) })
-    }
-
-    private fun downloadDistribution(distro: LinuxDistribution) {
-        selectedDistribution = distro
-        getPreferences(MODE_PRIVATE).edit().putString("selected_distribution", distro.id).apply()
-        RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
-        android.widget.Toast.makeText(this, "Download e instalação de ${distro.name} agendados. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
-    }
-
-    private suspend fun installDistributionArchive(distro: LinuxDistribution, archive: File) {
-        when (val result = rootfsManager.install(distro.id, archive, distro.architecture) { progress -> runOnUiThread { title = "Extraindo ${progress.entryName}" } }) {
-            is RootfsInstallResult.Success -> {
-                activateEnvironment(result.rootfs.id)
-                getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", true).putBoolean("rootfs_installed", true).apply()
-                android.widget.Toast.makeText(this@MainActivity, "${distro.name} instalado: ${result.extraction.files} arquivos", android.widget.Toast.LENGTH_LONG).show()
-                showInstallChecklist()
-            }
-            is RootfsInstallResult.Failure -> android.widget.Toast.makeText(this@MainActivity, "Download concluído, mas a instalação falhou: ${result.message}", android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun showDrivers() {
-        val view = reset("Gerenciador de drivers")
-        content.addView(text("GPU detectada: ${diagnostics.gpu} • família: ${diagnostics.gpuFamily}", 14f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        LinuxCatalog.drivers.filter { it.gpuFamilies.contains(diagnostics.gpuFamily) || it.gpuFamilies.contains("Outros") }.forEach { driver ->
-            val box = card()
-            box.addView(text(driver.name, 17f, accent))
-            box.addView(text(driver.description, 13f, muted).apply { setPadding(0, dp(7), 0, 0) })
-            val source = Button(this).apply {
-                text = "Abrir repositório"
-                isAllCaps = false
-                setTextColor(accent)
-                setBackgroundColor(surfaceHigh)
-                setOnClickListener { openExternal(driver.repositoryUrl) }
-            }
-            box.addView(source, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(10), 0, 0) })
-        }
-        content.addView(text("Os binários de drivers não são empacotados no APK. A compatibilidade real depende do modelo da GPU, Android, firmware e backend disponível.", 13f, warning).apply { setPadding(0, dp(4), 0, dp(10)) })
-        action("Instalar Mesa e ferramentas Vulkan no Linux", {
-            val profile = graphicsRuntimeManager.recommend(diagnostics)
-            RuntimeMaintenanceWorker.enqueueGraphics(this, diagnostics.abi, profile.backend)
-            android.widget.Toast.makeText(this, "Instalação gráfica agendada. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
-        }, true)
-        action("Validar OpenGL e Vulkan instalados", {
-            lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
-                else {
-                    val profile = graphicsRuntimeManager.recommend(diagnostics)
-                    val probe = graphicsRuntimeManager.probe(session, profile, terminalManager)
-                    android.widget.Toast.makeText(this@MainActivity, "${probe.diagnosis}\n${probe.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+            LinuxCatalog.distributions.firstOrNull { it.id == "debian-arm64" && it.architecture == diagnostics.abi }?.let { distro ->
+                addButton(body, "Instalar perfil Linux essencial (${distro.name})") {
+                    selectedDistribution = distro
+                    preferences().edit().putString("selected_distribution", distro.id).apply()
+                    RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
+                    toast("Perfil essencial agendado: PRoot e ${distro.name}. Drivers e runtimes adicionais continuam sob demanda.")
                 }
             }
-        })
-        addBack { showDownloads() }
-        setContentView(view)
+            addButton(body, "Abrir hub sem aguardar") { showHub() }
+        }
     }
 
-    private fun showInstallChecklist() {
-        val view = reset("Checklist de instalação")
-        val activeRootfs = activeRootfs()
-        val health = RuntimeHealthEngine.assess(
-            prootRuntimeManager.installed(),
-            activeRootfs,
-            activeEnvironmentId,
-            sharedStorageBridge.sourceDirectory(),
-        )
-        runtimeOperationStateStore.load()?.let { operation ->
-            content.addView(text("Operação: ${operation.stage} — ${operation.message}", 13f, if (operation.stage.name == "FAILED") error else muted).apply { setPadding(0, 0, 0, dp(12)) })
+    private fun showHub() {
+        renderShell("Hub de aplicativos", Destination.HUB) { body ->
+            val compatibility = currentCompatibility()
+            val health = RuntimeHealthEngine.assess(prootManager.installed(), activeRootfs(), activeEnvironmentId, storageBridge.sourceDirectory())
+            introCard(body, if (health.ready) "Ambiente pronto" else "Configuração pendente", health.diagnosis, if (health.ready) success else warning)
+            section(body, "Lojas conectadas")
+            val stores = card(body)
+            stores.addView(label("Repositórios Linux", 16f, accent))
+            stores.addView(label("Aplicativos Linux compatíveis são instalados diretamente no rootfs ativo pelo gerenciador de pacotes da distribuição.", 13f, muted).apply { setPadding(0, dp(4), 0, dp(8)) })
+            stores.addView(label("GitHub Releases", 16f, accent))
+            stores.addView(label("Drivers e runtimes mostram versões publicadas pelos repositórios selecionados e baixam o ativo escolhido sem abrir o navegador.", 13f, muted).apply { setPadding(0, dp(4), 0, 0) })
+            section(body, "Aplicativos compatíveis")
+            val visible = HubCatalog.applications.filter { compatibility.supports(it) }
+            if (visible.isEmpty()) {
+                introCard(body, "Nenhum aplicativo disponível", "Instale o runtime essencial e um rootfs Linux; configure um desktop para liberar aplicativos gráficos.", warning)
+            } else visible.forEach { applicationCard(body, it) }
+            section(body, "Acesso rápido")
+            horizontalActions(body, "Linux", { showLinux() }, "Configurações", { showSettings() })
         }
-        content.addView(text(health.diagnosis, 13f, if (health.ready) accent else warning).apply { setPadding(0, 0, 0, dp(12)) })
-        val steps = listOf(
-            "Detectar aparelho" to true,
-            "Aceitar aviso de escopo" to getPreferences(MODE_PRIVATE).getBoolean("scope_acknowledged", false),
-            "Selecionar distribuição" to (selectedDistribution != null),
-            "Baixar e validar PRoot" to health.prootReady,
-            "Extrair e instalar rootfs" to health.rootfsReady,
-            "Verificar integridade do rootfs" to health.rootfsReady,
-            "Salvar configuração do ambiente" to (getPreferences(MODE_PRIVATE).contains("backend") && getPreferences(MODE_PRIVATE).contains("desktop") && getPreferences(MODE_PRIVATE).contains("architecture")),
-            "Preparar armazenamento compartilhado" to health.sharedStorageReady,
-            "Marcar ambiente ativo" to health.activeEnvironmentReady,
-            "HOME e PATH aplicado no runtime" to (terminalSession?.environmentConfigured == true),
-            "Iniciar sessão Linux" to getPreferences(MODE_PRIVATE).getBoolean("linux_session_started", false),
-        )
-        steps.forEach { (label, done) ->
-            val row = card()
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.addView(text(if (done) "✓" else "○", 24f, if (done) accent else muted), LinearLayout.LayoutParams(dp(34), -2))
-            row.addView(text(label, 15f, if (done) text else muted).apply { setPadding(dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(text(if (done) "concluído" else "pendente", 12f, if (done) accent else warning))
+    }
+
+    private fun showLinux() {
+        renderShell("Linux", Destination.LINUX) { body ->
+            activeRootfs()?.let { environment ->
+                introCard(body, "Ambiente ativo", "${environment.id} • ${environment.architecture}", success)
+                addButton(body, "Abrir terminal Linux", true) { showTerminal() }
+            } ?: introCard(body, "Nenhum ambiente ativo", "Escolha uma distribuição abaixo ou importe um rootfs compatível.", warning)
+            section(body, "Distribuições")
+            LinuxCatalog.distributions.filter { it.architecture == diagnostics.abi }.forEach { distro ->
+                val box = card(body)
+                box.addView(label(distro.name, 18f, accent))
+                box.addView(label("${distro.version} • ${distro.sizeLabel}", 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+                box.addView(label(distro.compatibility, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+                addButton(box, "Baixar e instalar ${distro.name}", selectedDistribution?.id == distro.id) {
+                    selectedDistribution = distro
+                    preferences().edit().putString("selected_distribution", distro.id).apply()
+                    RuntimeInstallationWorker.enqueueDistribution(this, diagnostics.abi, distro.id)
+                    toast("Instalação de ${distro.name} agendada.")
+                }
+            }
+            section(body, "Ambientes instalados")
+            val installed = rootfsManager.list()
+            if (installed.isEmpty()) label("Nenhum rootfs instalado.", 14f, muted).also { body.addView(it) }
+            installed.forEach { environment ->
+                addButton(body, if (environment.id == activeEnvironmentId) "${environment.id} (ativo)" else "Usar ${environment.id}") {
+                    activateEnvironment(environment.id)
+                    showLinux()
+                }
+            }
+            addButton(body, "Importar rootfs por arquivo") {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }, 903)
+            }
         }
-        action("Atualizar status", { showInstallChecklist() }, true)
-        addBack { showCatalog() }
-        setContentView(view)
     }
 
     private fun showSettings() {
-        val view = reset(getString(R.string.settings_title))
-        content.addView(text("As escolhas ficam no dispositivo e podem ser alteradas antes de iniciar uma sessão.", 14f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        val backend = spinner("Backend gráfico", listOf("Automático — ${diagnostics.recommendedGraphicsBackend}", "Vulkan", "OpenGL", "Zink", "VirGL"))
-        val desktop = spinner("Ambiente desktop", listOf("Sem desktop", "XFCE", "LXQt", "Openbox"))
-        val arch = spinner("Arquitetura", listOf("ARM64 nativo", "Box64 opcional", "FEX opcional", "Box86 opcional"))
-        content.addView(text("Distribuição selecionada: ${selectedDistribution?.name ?: "nenhuma"}", 15f, accent).apply { setPadding(0, dp(18), 0, 0) })
-        action("Salvar configuração", {
-            getPreferences(MODE_PRIVATE).edit().putString("backend", backend.selectedItem?.toString()).putString("desktop", desktop.selectedItem?.toString()).putString("architecture", arch.selectedItem?.toString()).apply()
-            android.widget.Toast.makeText(this, "Configuração salva", android.widget.Toast.LENGTH_SHORT).show()
-        }, true)
-        action("Instalar desktop selecionado no Linux", {
-            val selected = desktopEnvironment(desktop.selectedItem?.toString())
-            if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
-            else {
-                RuntimeMaintenanceWorker.enqueueDesktop(this, diagnostics.abi, selected)
-                android.widget.Toast.makeText(this, "Instalação de desktop agendada. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
+        renderShell("Configurações", Destination.SETTINGS) { body ->
+            introCard(body, "Perfil do dispositivo", "${diagnostics.architecture} • ${diagnostics.abi}\nGPU: ${diagnostics.gpu} (${diagnostics.gpuFamily})", accent)
+            val backend = spinner(body, "Backend gráfico", listOf("Automático — ${diagnostics.recommendedGraphicsBackend}", "Vulkan", "OpenGL", "Zink", "VirGL"))
+            val desktop = spinner(body, "Interface Linux", listOf("Sem desktop", "XFCE", "LXQt", "Openbox"))
+            val architecture = spinner(body, "Compatibilidade", listOf("ARM64 nativo", "Box64 opcional", "FEX opcional", "Box86 opcional"))
+            addButton(body, "Salvar configurações", true) {
+                preferences().edit()
+                    .putString("backend", backend.selectedItem.toString())
+                    .putString("desktop", desktop.selectedItem.toString())
+                    .putString("architecture", architecture.selectedItem.toString())
+                    .apply()
+                toast("Configurações salvas. O hub foi filtrado para este perfil.")
             }
-        })
-        action("Abrir aplicativo Android Termux:X11", {
-            if (!termuxX11Manager.launch()) openExternal(TermuxX11Manager.RELEASE_URL)
-        })
-        action("Validar socket X11 já compartilhado no rootfs", {
-            if (!termuxX11Manager.isAndroidServerInstalled() || !termuxX11Manager.isTermuxCompanionInstalled()) {
-                openExternal(TermuxX11Manager.RELEASE_URL)
-            } else lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
-                else {
-                    val result = termuxX11Manager.validateRootfsDisplay(session, terminalManager)
-                    android.widget.Toast.makeText(this@MainActivity, if (termuxX11Manager.displayReady(result)) "Socket X11 compartilhado disponível para clientes Linux." else "Socket X11 não disponível. Inicie o companion no Termux e compartilhe /tmp antes de abrir o desktop: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+            section(body, "Drivers e runtimes por versão")
+            val compatibility = currentCompatibility()
+            val sources = HubCatalog.versionedComponents.filter { compatibility.supports(it) }
+            if (sources.isEmpty()) introCard(body, "Nenhum componente compatível", "Não há driver ou runtime listado para a ABI e GPU detectadas.", warning)
+            sources.forEach { source -> versionedSourceCard(body, source) }
+            addButton(body, "Arquivos do sistema") { showSystemInstaller() }
+        }
+    }
+
+    private fun showVersionCatalog(source: VersionedComponentSource) {
+        lateinit var body: LinearLayout
+        renderShell(source.title, Destination.SETTINGS) { target ->
+            body = target
+            introCard(body, "Consultando versões", "Buscando releases oficiais em ${source.repositoryUrl}.", accent)
+        }
+        lifecycleScope.launch {
+            val versions = releases.releaseVersions(source.repositoryUrl)
+            runOnUiThread {
+                body.removeAllViews()
+                if (versions.isEmpty()) {
+                    introCard(body, "Nenhuma release compatível", "O repositório não publicou ativos estáveis compatíveis para este componente. Nenhuma compilação local será iniciada.", warning)
+                    return@runOnUiThread
                 }
-            }
-        })
-        action("Iniciar desktop selecionado no display :0", {
-            val selected = desktopEnvironment(desktop.selectedItem?.toString())
-            if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
-            else lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
-                else android.widget.Toast.makeText(this@MainActivity, linuxPackageManager.startDesktop(session, selected).takeLast(220), android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
-        action("Validar desktop selecionado", {
-            val selected = desktopEnvironment(desktop.selectedItem?.toString())
-            if (selected == null) android.widget.Toast.makeText(this, "Selecione XFCE, LXQt ou Openbox.", android.widget.Toast.LENGTH_SHORT).show()
-            else lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
-                else {
-                    val result = linuxPackageManager.validateDesktopSession(session, selected)
-                    android.widget.Toast.makeText(this@MainActivity, if (result.succeeded) "Desktop e socket X11 validados." else "Desktop não validado: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                introCard(body, "Versões disponíveis", "Escolha um ativo. O download permanece no aplicativo e é salvo em armazenamento privado.", accent)
+                versions.forEach { release ->
+                    val asset = releases.chooseForCatalog(release.assets, diagnostics.abi, source.assetMarkers)
+                    if (asset != null) versionCard(body, source, release.title.ifBlank { release.tag }, release.publishedAt, asset)
                 }
+                if (body.childCount == 1) introCard(body, "Sem ativo compatível", "Foram encontradas releases, mas nenhum arquivo corresponde à ABI ou aos tipos aceitos para este componente.", warning)
             }
-        })
-        action("Instalar runtime de compatibilidade selecionado", {
-            val runtime = compatibilityRuntime(arch.selectedItem?.toString())
-            when {
-                runtime == null -> android.widget.Toast.makeText(this, "Selecione Box64, FEX ou Box86.", android.widget.Toast.LENGTH_SHORT).show()
-                !CompatibilityRuntimeManager.isSupported(runtime, diagnostics.abi) -> android.widget.Toast.makeText(this, "$runtime não é suportado pela ABI ${diagnostics.abi}.", android.widget.Toast.LENGTH_LONG).show()
-                else -> {
-                    RuntimeMaintenanceWorker.enqueueCompatibility(this, diagnostics.abi, runtime)
-                    android.widget.Toast.makeText(this, "Compilação de $runtime agendada. ${CompatibilityRuntimeManager.requirement(runtime, diagnostics.abi).detail} Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
-                }
+        }
+    }
+
+    private fun applicationCard(parent: LinearLayout, application: HubApplication) {
+        val box = card(parent)
+        box.addView(label(application.title, 18f, text))
+        box.addView(label(application.subtitle, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        addButton(box, if (application.id == "terminal") "Abrir" else "Instalar no Linux", application.id == "terminal") {
+            if (application.id == "terminal") showTerminal() else application.packageName?.let { installLinuxPackage(application, it) }
+        }
+    }
+
+    private fun versionedSourceCard(parent: LinearLayout, source: VersionedComponentSource) {
+        val box = card(parent)
+        box.addView(label(source.title, 17f, accent))
+        box.addView(label(source.description, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        addButton(box, "Ver versões disponíveis") { showVersionCatalog(source) }
+    }
+
+    private fun versionCard(parent: LinearLayout, source: VersionedComponentSource, release: String, publishedAt: String, asset: ReleaseAsset) {
+        val box = card(parent)
+        box.addView(label(release, 17f, accent))
+        box.addView(label("${asset.name}\n${formatSize(asset.sizeBytes)} • ${publishedAt.take(10)}", 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        addButton(box, "Baixar esta versão", true) { downloadAsset(source, release, asset) }
+    }
+
+    private fun downloadAsset(source: VersionedComponentSource, release: String, asset: ReleaseAsset) {
+        lifecycleScope.launch {
+            toast("Iniciando download de $release…")
+            val component = RemoteComponent("${source.id}-${release}", source.title, source.description, source.repositoryUrl, asset.downloadUrl, setOf(diagnostics.abi))
+            when (val result = downloads.download(component) { progress -> runOnUiThread { title = "Baixando ${(progress.fraction * 100).toInt()}%" } }) {
+                is DownloadResult.Success -> toast("${source.title} salvo em ${result.file.name}")
+                is DownloadResult.NeedsRepository -> toast("Nenhum ativo direto foi disponibilizado para esta versão.")
+                is DownloadResult.Failure -> toast(result.message)
             }
-        })
-        action("Validar runtime de compatibilidade selecionado", {
-            val runtime = compatibilityRuntime(arch.selectedItem?.toString())
-            when {
-                runtime == null -> android.widget.Toast.makeText(this, "Selecione Box64, FEX ou Box86.", android.widget.Toast.LENGTH_SHORT).show()
-                !CompatibilityRuntimeManager.isSupported(runtime, diagnostics.abi) -> android.widget.Toast.makeText(this, "$runtime não é suportado pela ABI ${diagnostics.abi}.", android.widget.Toast.LENGTH_LONG).show()
-                else -> lifecycleScope.launch {
-                    val session = ensureLinuxSession()
-                    if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
-                    else {
-                        val probe = compatibilityRuntimeManager.probe(session, runtime)
-                        android.widget.Toast.makeText(this@MainActivity, "${probe.diagnosis}\n${probe.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
+        }
+    }
+
+    private fun installLinuxPackage(application: HubApplication, packageName: String) {
+        lifecycleScope.launch {
+            val session = ensureLinuxSession()
+            if (session == null) {
+                toast("Instale PRoot e um rootfs Linux antes de baixar ${application.title}.")
+                return@launch
             }
-        })
-        action("Enviar clipboard Android ao Linux", {
-            val copied = androidLinuxBridge.exportAndroidClipboard()
-            android.widget.Toast.makeText(this, if (copied) "Clipboard salvo em /mnt/shared/.linuxbr/clipboard.txt" else "Nenhum texto no clipboard Android.", android.widget.Toast.LENGTH_LONG).show()
-        })
-        action("Trazer clipboard Linux ao Android", {
-            val copied = androidLinuxBridge.importLinuxClipboard()
-            android.widget.Toast.makeText(this, if (copied) "Clipboard Linux copiado para Android." else "Arquivo de clipboard Linux não encontrado.", android.widget.Toast.LENGTH_LONG).show()
-        })
-        action("Enviar comando Android → Linux", {
-            val commandInput = EditText(this).apply { hint = "Ex.: uname -a"; minLines = 3 }
-            AlertDialog.Builder(this)
-                .setTitle("Ponte Android → Linux")
-                .setMessage("O comando será registrado na fila local e executado na sessão PRoot ativa.")
-                .setView(commandInput)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Executar") { _, _ ->
-                    val command = commandInput.text.toString()
-                    lifecycleScope.launch {
-                        val session = ensureLinuxSession()
-                        if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão Linux pronta.", android.widget.Toast.LENGTH_LONG).show()
-                        else runCatching { androidLinuxBridge.sendCommand(session, terminalManager, command) }
-                            .onSuccess { result -> android.widget.Toast.makeText(this@MainActivity, "Comando finalizado (${result.exitCode}).\n${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show() }
-                            .onFailure { error -> android.widget.Toast.makeText(this@MainActivity, error.message ?: "Falha na ponte de input.", android.widget.Toast.LENGTH_LONG).show() }
-                    }
-                }.show()
-        })
-        action("Testar ponte Android → Linux", {
+            toast("Instalando ${application.title} pelo repositório Linux…")
+            val command = "if command -v apt-get >/dev/null 2>&1; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $packageName; elif command -v apk >/dev/null 2>&1; then apk add $packageName; elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm $packageName; else echo 'Gerenciador de pacotes não suportado'; fi"
+            val output = terminalManager.execute(session, command)
+            toast("${application.title}: ${output.takeLast(180)}")
+        }
+    }
+
+    private fun showTerminal() {
+        renderShell("Terminal Linux", Destination.LINUX) { body ->
+            val output = TextView(this).apply {
+                text = "LinuxBR terminal\n$ "
+                setTextColor(success)
+                textSize = 13f
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = rounded(Color.BLACK, 16)
+            }
+            body.addView(output, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)))
+            val command = EditText(this).apply {
+                hint = "Digite um comando Linux"
+                setTextColor(this@MainActivity.text)
+                setHintTextColor(muted)
+                setSingleLine(true)
+                background = rounded(surfaceHigh, 12)
+            }
+            body.addView(command, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { setMargins(0, dp(12), 0, 0) })
             lifecycleScope.launch {
-                val session = ensureLinuxSession()
-                if (session == null) android.widget.Toast.makeText(this@MainActivity, "Não há sessão PRoot pronta.", android.widget.Toast.LENGTH_LONG).show()
-                else {
-                    val result = androidLinuxBridge.smokeTest(session, terminalManager)
-                    android.widget.Toast.makeText(this@MainActivity, if (AndroidLinuxBridge.smokePassed(result)) "Ponte Android → Linux validada." else "Ponte falhou: ${result.output.takeLast(180)}", android.widget.Toast.LENGTH_LONG).show()
+                terminalSession = ensureLinuxSession()
+                output.append(if (terminalSession == null) "\nAmbiente ainda não está pronto." else "\nSessão ativa: ${terminalSession?.label}\n$ ")
+            }
+            addButton(body, "Executar", true) {
+                lifecycleScope.launch {
+                    val session = ensureLinuxSession() ?: return@launch toast("Não há ambiente Linux pronto.")
+                    val result = terminalManager.execute(session, command.text.toString())
+                    output.append("${command.text}\n$result\n$ ")
+                    command.text.clear()
                 }
             }
-        })
-        action("Gravar 5 segundos de microfone para Linux", {
-            if (!androidLinuxBridge.hasMicrophonePermission()) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 904)
-                android.widget.Toast.makeText(this, "Conceda a permissão e toque novamente para gravar.", android.widget.Toast.LENGTH_LONG).show()
-            } else lifecycleScope.launch {
-                val result = androidLinuxBridge.recordWav()
-                android.widget.Toast.makeText(this@MainActivity, result.fold({ "Áudio disponível em /mnt/shared/.linuxbr/microphone.wav" }, { it.message ?: "Falha ao gravar áudio" }), android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
-        action("Criar backup do ambiente ativo", {
-            val environment = activeRootfs()
-            if (environment == null) android.widget.Toast.makeText(this, "Selecione ou instale um ambiente primeiro.", android.widget.Toast.LENGTH_SHORT).show()
-            else {
-                RuntimeMaintenanceWorker.enqueueBackup(this, diagnostics.abi)
-                android.widget.Toast.makeText(this, "Backup agendado. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
-        action("Restaurar backup mais recente", {
-            val environment = activeRootfs()
-            val backup = environment?.let { rootfsBackupManager.list(it.id).firstOrNull() }
-            if (environment == null || backup == null) android.widget.Toast.makeText(this, "Nenhum backup disponível para o ambiente ativo.", android.widget.Toast.LENGTH_LONG).show()
-            else {
-                RuntimeMaintenanceWorker.enqueueRestore(this, diagnostics.abi)
-                android.widget.Toast.makeText(this, "Restauração agendada. Consulte o checklist para acompanhar.", android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
-        action("Recuperar rollback pendente", {
-            val environment = activeRootfs()
-            if (environment == null) android.widget.Toast.makeText(this, "Selecione ou instale um ambiente primeiro.", android.widget.Toast.LENGTH_SHORT).show()
-            else {
-                val recovered = rootfsBackupManager.recover(environment.id)
-                android.widget.Toast.makeText(this, if (recovered) "Rollback recuperado com êxito." else "Não há rollback pendente para recuperar.", android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
-        action("Diagnóstico de performance", {
-            lifecycleScope.launch {
-                val snapshot = performanceMonitor.snapshot(terminalSession)
-                val cpu = snapshot.cpuLoadPercent?.let { "CPU: ${"%.1f".format(it)}%" } ?: "CPU: indisponível"
-                val mem = "RAM: ${snapshot.memoryUsedMb}/${snapshot.memoryTotalMb} MB"
-                val session = if (snapshot.sessionAlive) "Sessão: ${snapshot.sessionLabel}" else "Sessão: inativa"
-                val uptime = "Uptime: ${snapshot.uptimeSeconds}s"
-                val fps = "UI FPS: ${"%.1f".format(fpsMonitor.fps())}"
-                android.widget.Toast.makeText(this@MainActivity, "$cpu  $mem\n$session  $uptime\n$fps", android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
-        action("Abrir terminal", { showTerminal() })
-        addBack { showCatalog() }
-        setContentView(view)
-    }
-
-    private fun spinner(label: String, options: List<String>): Spinner {
-        val labelView = text(label, 14f, muted).apply { setPadding(0, dp(12), 0, dp(6)) }
-        content.addView(labelView)
-        return Spinner(this).also { spinner ->
-            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
-            content.addView(spinner, LinearLayout.LayoutParams(-1, dp(52)))
         }
-    }
-
-    private fun showImport() {
-        val view = reset(getString(R.string.import_title))
-        content.addView(text("Selecione um arquivo externo. O LinuxBR verifica extensão, tamanho e indícios de arquitetura antes de instalar.", 14f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        val result = card()
-        if (importInspection == null) result.addView(text("Nenhum rootfs selecionado", 16f, muted))
-        else {
-            val inspection = importInspection!!
-            result.addView(text(inspection.displayName, 17f, if (inspection.valid) accent else error))
-            result.addView(text("Formato: ${inspection.format}\nArquitetura: ${inspection.architecture}\nTamanho: ${inspection.sizeBytes} bytes\n${inspection.warnings.joinToString("\n")}", 13f, muted).apply { setPadding(0, dp(8), 0, 0) })
-        }
-        val urlInput = EditText(this).apply {
-            hint = "https://fonte-oficial.example/rootfs-aarch64.tar.gz"
-            setTextColor(this@MainActivity.text)
-            setHintTextColor(muted)
-            setSingleLine(true)
-            setBackgroundColor(surface)
-        }
-        content.addView(urlInput, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(8), 0, 0) })
-        action("Baixar e instalar rootfs pela URL", {
-            val url = urlInput.text.toString().trim()
-            if (url.isBlank()) {
-                android.widget.Toast.makeText(this, "Informe uma URL HTTPS", android.widget.Toast.LENGTH_SHORT).show()
-            } else {
-                downloadRootfsFromUrl(url)
-            }
-        }, true)
-        action("Selecionar arquivo", {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }, 902)
-        })
-        if (importInspection?.valid == true && importedRootfsFile != null) {
-            action("Instalar rootfs selecionado", { installImportedRootfs() }, true)
-        }
-        addBack { showCatalog() }
-        setContentView(view)
-    }
-
-    private fun downloadRootfsFromUrl(url: String) {
-        val target = RootfsManager.customEnvironmentId(System.currentTimeMillis())
-        RuntimeInstallationWorker.enqueueImportedUrl(this, diagnostics.abi, target, url)
-        android.widget.Toast.makeText(this, "Download e instalação do rootfs importado foram agendados. Consulte o checklist.", android.widget.Toast.LENGTH_LONG).show()
-    }
-
-    private fun installImportedRootfs() {
-        val source = importedRootfsFile ?: return
-        val target = RootfsManager.customEnvironmentId(System.currentTimeMillis())
-        RuntimeInstallationWorker.enqueueImportedArchive(this, diagnostics.abi, target, source)
-        android.widget.Toast.makeText(this, "Instalação do rootfs importado foi agendada. Consulte o checklist.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 902 && resultCode == RESULT_OK) {
-            data?.data?.let { uri ->
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                importedRootfsFile = copyImportToPrivateStorage(uri)
-                importInspection = RootfsValidator(this).inspectFile(requireNotNull(importedRootfsFile))
-                getPreferences(MODE_PRIVATE).edit().putBoolean("rootfs_verified", importInspection?.valid == true).apply()
-                showImport()
+        if (requestCode != 903 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val file = copyImport(uri)
+            val inspection = RootfsValidator(this).inspectFile(file)
+            if (!inspection.valid) toast("Rootfs recusado: ${inspection.warnings.joinToString()}")
+            else {
+                importedRootfs = file
+                val id = RootfsManager.customEnvironmentId(System.currentTimeMillis())
+                RuntimeInstallationWorker.enqueueImportedArchive(this, diagnostics.abi, id, file)
+                toast("Instalação do rootfs importado agendada.")
             }
+        }.onFailure { toast(it.message ?: "Não foi possível importar o arquivo.") }
+    }
+
+    private fun renderFullscreen(title: String, block: (LinearLayout) -> Unit) {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(28), dp(22), dp(28), dp(22)); setBackgroundColor(this@MainActivity.background) }
+        root.addView(header(title, null), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76)))
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
+        scroll.addView(body)
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        block(body)
+        setContentView(root)
+    }
+
+    private fun renderShell(title: String, destination: Destination, block: (LinearLayout) -> Unit) {
+        val drawer = DrawerLayout(this).apply { setBackgroundColor(this@MainActivity.background); setScrimColor(Color.argb(190, 0, 0, 0)) }
+        val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(14)); setBackgroundColor(this@MainActivity.background) }
+        main.addView(header(title) { drawer.openDrawer(GravityCompat.START) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(24)) }
+        scroll.addView(body)
+        main.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        drawer.addView(main, DrawerLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        drawer.addView(drawerMenu(drawer, destination), DrawerLayout.LayoutParams(dp(292), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+        block(body)
+        setContentView(drawer)
+    }
+
+    private fun drawerMenu(drawer: DrawerLayout, active: Destination): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(22), dp(18), dp(18))
+        setBackgroundColor(surface)
+        addView(logoView(dp(88)), LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        addView(label("LinuxBR Mobile", 20f, text).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(10), 0, dp(20)) })
+        navigationButton(this, "Hub de aplicativos", active == Destination.HUB) { drawer.closeDrawer(GravityCompat.START); showHub() }
+        navigationButton(this, "Linux", active == Destination.LINUX) { drawer.closeDrawer(GravityCompat.START); showLinux() }
+        navigationButton(this, "Configurações", active == Destination.SETTINGS) { drawer.closeDrawer(GravityCompat.START); showSettings() }
+        navigationButton(this, "Instalar sistema", active == Destination.INSTALL) { drawer.closeDrawer(GravityCompat.START); showSystemInstaller() }
+        addView(View(this@MainActivity), LinearLayout.LayoutParams(1, 0, 1f))
+        addView(label("v0.0.3 • ${diagnostics.abi}", 12f, muted))
+    }
+
+    private fun header(title: String, onMenu: (() -> Unit)?): LinearLayout = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        if (onMenu != null) addView(Button(this@MainActivity).apply { text = "☰"; textSize = 25f; isAllCaps = false; setTextColor(this@MainActivity.text); setBackgroundColor(Color.TRANSPARENT); setOnClickListener { onMenu() } }, LinearLayout.LayoutParams(dp(54), dp(58)))
+        addView(logoView(dp(54)), LinearLayout.LayoutParams(dp(54), dp(54)))
+        addView(label(title, 24f, text).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    private fun logoView(size: Int) = ImageView(this).apply {
+        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.linuxbr_logo_frame)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        adjustViewBounds = true
+        contentDescription = "Logo LinuxBR Mobile completa"
+        load(R.drawable.linuxbr_mobile_logo) { crossfade(160); placeholder(R.drawable.linuxbr_logo_frame); error(R.drawable.linuxbr_logo_frame) }
+        setPadding(dp(3), dp(3), dp(3), dp(3))
+    }
+
+    private fun navigationButton(parent: LinearLayout, title: String, selected: Boolean, onClick: () -> Unit) {
+        parent.addView(Button(this).apply {
+            text = title
+            textSize = 15f
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            isAllCaps = false
+            setTextColor(if (selected) this@MainActivity.background else this@MainActivity.text)
+            background = rounded(if (selected) accent else surfaceHigh, 12)
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, 0, 0, dp(9)) })
+    }
+
+    private fun introCard(parent: LinearLayout, title: String, message: String, titleColor: Int) {
+        val box = card(parent)
+        box.addView(label(title, 18f, titleColor).apply { typeface = Typeface.DEFAULT_BOLD })
+        box.addView(label(message, 14f, muted).apply { setPadding(0, dp(7), 0, 0) })
+    }
+
+    private fun card(parent: LinearLayout): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = rounded(surface, 16)
+        parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(12)) })
+    }
+
+    private fun addButton(parent: LinearLayout, label: String, primary: Boolean = false, onClick: () -> Unit) {
+        parent.addView(Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(if (primary) Color.WHITE else accent)
+            background = rounded(if (primary) accent else surfaceHigh, 12)
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { setMargins(0, dp(10), 0, 0) })
+    }
+
+    private fun horizontalActions(parent: LinearLayout, first: String, firstAction: () -> Unit, second: String, secondAction: () -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val firstButton = Button(this).apply { text = first; isAllCaps = false; setTextColor(accent); background = rounded(surfaceHigh, 12); setOnClickListener { firstAction() } }
+        val secondButton = Button(this).apply { text = second; isAllCaps = false; setTextColor(accent); background = rounded(surfaceHigh, 12); setOnClickListener { secondAction() } }
+        row.addView(firstButton, LinearLayout.LayoutParams(0, dp(46), 1f))
+        row.addView(secondButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(10), 0, 0, 0) })
+        parent.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+    }
+
+    private fun section(parent: LinearLayout, value: String) {
+        parent.addView(label(value, 18f, accent).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(10), 0, dp(8)) })
+    }
+
+    private fun spinner(parent: LinearLayout, title: String, values: List<String>): Spinner {
+        parent.addView(label(title, 14f, muted).apply { setPadding(0, dp(8), 0, dp(5)) })
+        return Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, values)
+            parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         }
     }
 
-    private fun copyImportToPrivateStorage(uri: Uri): File {
-        val sourceName = uri.lastPathSegment?.substringAfterLast('/') ?: "rootfs-import.tar.gz"
-        val safeName = sourceName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "rootfs-import.tar.gz" }
-        val destination = File(filesDir, "linuxbr/imports/${System.currentTimeMillis()}-$safeName").apply { parentFile?.mkdirs() }
-        requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-            destination.outputStream().use { output -> input.copyTo(output) }
-        }
-        return destination
-    }
+    private fun label(value: String, size: Float, color: Int) = TextView(this).apply { text = value; textSize = size; setTextColor(color); setLineSpacing(0f, 1.14f) }
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+    private fun preferences() = getPreferences(MODE_PRIVATE)
+    private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun formatSize(bytes: Long) = if (bytes <= 0) "tamanho não informado" else if (bytes < 1_048_576) "${bytes / 1024} KB" else "%.1f MB".format(bytes / 1_048_576.0)
 
-    private fun desktopEnvironment(value: String?): DesktopEnvironment? = when (value) {
-        "XFCE" -> DesktopEnvironment.XFCE
-        "LXQt" -> DesktopEnvironment.LXQT
-        "Openbox" -> DesktopEnvironment.OPENBOX
-        else -> null
-    }
+    private fun currentCompatibility(): HubCompatibility = HubCompatibility(
+        linuxReady = prootManager.installed() != null && activeRootfs() != null,
+        desktopConfigured = preferences().getString("desktop", "Sem desktop") != "Sem desktop",
+        abi = diagnostics.abi,
+        gpuFamily = diagnostics.gpuFamily,
+    )
 
-    private fun compatibilityRuntime(value: String?): CompatibilityRuntime? = when (value) {
-        "Box64 opcional" -> CompatibilityRuntime.BOX64
-        "FEX opcional" -> CompatibilityRuntime.FEX
-        "Box86 opcional" -> CompatibilityRuntime.BOX86
-        else -> null
-    }
-
-    private suspend fun ensureLinuxSession(): TerminalSessionManager.Session? {
-        terminalSession?.takeIf { it.environmentConfigured && it.process.isAlive }?.let { return it }
-        val session = sessionFactory.createForActiveEnvironment(
-            activeEnvironmentId,
-            rootfsManager.list(),
-            prootRuntimeManager.installed()?.binary,
-            sharedStorageBridge::prootBindings,
-        ) ?: return null
-        terminalSession = session
-        getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", session.environmentConfigured).putBoolean("linux_session_started", session.environmentConfigured).apply()
-        return session.takeIf { it.environmentConfigured }
-    }
-
-    private fun activeRootfs(): com.linuxbr.mobile.runtime.InstalledRootfs? {
-        return LinuxEnvironmentResolver.resolve(activeEnvironmentId, rootfsManager.list())
-    }
-
+    private fun activeRootfs() = LinuxEnvironmentResolver.resolve(activeEnvironmentId, rootfsManager.list())
     private fun activateEnvironment(id: String) {
         val rootfs = rootfsManager.get(id) ?: return
         activeEnvironmentId = rootfs.id
         terminalSession = null
-        environmentStateStore.save(rootfs)
-        getPreferences(MODE_PRIVATE).edit().putString("active_environment_id", rootfs.id).apply()
+        environments.save(rootfs)
+        preferences().edit().putString("active_environment_id", rootfs.id).apply()
     }
 
-    private fun showTerminal() {
-        val view = reset(getString(R.string.terminal_title))
-        val output = TextView(this).apply {
-            setTextColor(accent)
-            textSize = 13f
-            setBackgroundColor(Color.BLACK)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            text = "LinuxBR terminal local\nO runtime selecionado será usado quando estiver instalado.\n$ "
-        }
-        content.addView(output, LinearLayout.LayoutParams(-1, dp(270)))
-        val command = EditText(this).apply {
-            hint = "Digite um comando"
-            setTextColor(this@MainActivity.text)
-            setHintTextColor(muted)
-            setSingleLine(true)
-            setBackgroundColor(surface)
-        }
-        content.addView(command, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(12), 0, 0) })
-        lifecycleScope.launch {
-            terminalSession = sessionFactory.createForActiveEnvironment(
-                activeEnvironmentId,
-                rootfsManager.list(),
-                prootRuntimeManager.installed()?.binary,
-                sharedStorageBridge::prootBindings,
-            )
-            getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
-            output.append("\n${terminalSession?.label} criada\n$ ")
-        }
-        action("Executar", {
-            val session = terminalSession ?: return@action
-            lifecycleScope.launch {
-                val result = terminalManager.execute(session, command.text.toString())
-                output.append("${command.text}\n$result\n$ ")
-                command.text.clear()
-            }
-        }, true)
-            action("Nova sessão", {
-                lifecycleScope.launch {
-                    terminalSession = sessionFactory.createForActiveEnvironment(
-                        activeEnvironmentId,
-                        rootfsManager.list(),
-                        prootRuntimeManager.installed()?.binary,
-                        sharedStorageBridge::prootBindings,
-                    )
-                getPreferences(MODE_PRIVATE).edit().putBoolean("runtime_paths_applied", terminalSession?.environmentConfigured == true).putBoolean("linux_session_started", terminalSession?.environmentConfigured == true).apply()
-            output.append("\n${terminalSession?.label} criada\n$ ")
-            }
-        })
-        addBack { showSettings() }
-        setContentView(view)
+    private suspend fun ensureLinuxSession(): TerminalSessionManager.Session? {
+        terminalSession?.takeIf { it.environmentConfigured && it.process.isAlive }?.let { return it }
+        terminalSession = sessionFactory.createForActiveEnvironment(activeEnvironmentId, rootfsManager.list(), prootManager.installed()?.binary, storageBridge::prootBindings)
+        return terminalSession?.takeIf { it.environmentConfigured }
     }
 
-    private fun openExternal(url: String) {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    private fun copyImport(uri: Uri): File {
+        val name = (uri.lastPathSegment?.substringAfterLast('/') ?: "rootfs-import.tar.gz").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val target = File(filesDir, "linuxbr/imports/${System.currentTimeMillis()}-$name").apply { parentFile?.mkdirs() }
+        requireNotNull(contentResolver.openInputStream(uri)).use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        return target
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
