@@ -27,6 +27,7 @@ import com.linuxbr.mobile.runtime.LinuxEnvironmentLaunchResolver
 import com.linuxbr.mobile.runtime.LinuxSessionFactory
 import com.linuxbr.mobile.runtime.ProotRuntime
 import com.linuxbr.mobile.runtime.RuntimeHealthEngine
+import com.linuxbr.mobile.runtime.RuntimeBootstrapGate
 import com.linuxbr.mobile.runtime.RuntimeOperationStage
 import com.linuxbr.mobile.runtime.RuntimeOperationState
 import com.linuxbr.mobile.runtime.RuntimeOperationStateCodec
@@ -496,6 +497,15 @@ class DownloadAndRootfsTest {
             sharedDirectory.deleteRecursively()
             binary.delete()
         }
+    }
+
+    @Test
+    fun `guarda de bootstrap exige saúde completa e perfil gráfico pronto`() {
+        val complete = com.linuxbr.mobile.runtime.RuntimeHealth(true, true, true, true, "pronto")
+        val missingRootfs = com.linuxbr.mobile.runtime.RuntimeHealth(true, false, false, true, "rootfs ausente")
+        assertTrue(RuntimeBootstrapGate.canOpenHub(complete, true))
+        assertFalse(RuntimeBootstrapGate.canOpenHub(complete, false))
+        assertFalse(RuntimeBootstrapGate.canOpenHub(missingRootfs, true))
     }
 
     @Test

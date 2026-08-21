@@ -55,3 +55,11 @@
 - [x] Atualizar metadados, documentação e artefatos para a versão 0.0.4
 - [x] Validar geometricamente a máscara adaptativa renderizada, confirmando a logo inteira na área segura; emulador Android indisponível neste ambiente
 - [x] Sincronizar novamente a correção do ícone e do checklist à tag v0.0.4, ao ZIP de fonte, checksums e ativos publicados
+- [ ] Mapear rotas críticas de abertura, bootstrap, menu, downloads e sessão Linux pelo Cartógrafo do Código
+- [ ] Executar build, testes e análise estática para confirmar erros, caminhos quebrados e componentes isolados
+- [ ] Corrigir todos os problemas comprovados, atualizar testes e documentar evidências de validação
+- [ ] Publicar uma nova release oficial com o relatório de auditoria e artefatos corrigidos
+- [ ] Migrar referências Android depreciadas de ABI, barras do sistema e seletor de documentos para APIs atuais
+- [ ] Remover aviso de compatibilidade do Compile SDK e a API de tar depreciada nos testes
+- [ ] Executar lint em configuração de memória estável e corrigir todos os achados confirmados
+- [ ] Revalidar PRoot, rootfs, armazenamento e perfil gráfico antes de liberar o hub após reinício ou estado persistido antigo

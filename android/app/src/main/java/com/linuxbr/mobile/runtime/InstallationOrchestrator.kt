@@ -112,6 +112,11 @@ data class RuntimeHealth(
     val ready: Boolean get() = prootReady && rootfsReady && activeEnvironmentReady && sharedStorageReady
 }
 
+object RuntimeBootstrapGate {
+    fun canOpenHub(health: RuntimeHealth, defaultDriverReady: Boolean): Boolean =
+        health.ready && defaultDriverReady
+}
+
 object RuntimeHealthEngine {
     fun assess(
         runtime: ProotRuntime?,

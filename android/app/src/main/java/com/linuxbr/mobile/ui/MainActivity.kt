@@ -30,6 +30,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.linuxbr.mobile.R
@@ -54,6 +55,7 @@ import com.linuxbr.mobile.runtime.LinuxEnvironmentStateStore
 import com.linuxbr.mobile.runtime.ProotRuntimeManager
 import com.linuxbr.mobile.runtime.RootfsManager
 import com.linuxbr.mobile.runtime.RuntimeHealthEngine
+import com.linuxbr.mobile.runtime.RuntimeBootstrapGate
 import com.linuxbr.mobile.runtime.RuntimeInstallationWorker
 import com.linuxbr.mobile.runtime.RuntimeOperationStateStore
 import com.linuxbr.mobile.runtime.SharedStorageBridge
@@ -81,6 +83,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedDistribution: LinuxDistribution? = null
     private var terminalSession: TerminalSessionManager.Session? = null
     private var importedRootfs: File? = null
+    private val rootfsImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(::handleImportedRootfs)
+    }
 
     private val background = Color.rgb(12, 18, 24)
     private val surface = Color.rgb(24, 34, 44)
@@ -95,8 +100,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         enterImmersiveLandscape()
-        window.statusBarColor = background
-        window.navigationBarColor = background
         diagnostics = DeviceDiagnosticsReader.read(this)
         downloads = DownloadManager(this)
         releases = GitHubReleaseResolver()
@@ -128,7 +131,7 @@ class MainActivity : AppCompatActivity() {
     private fun routeStart() {
         when {
             !preferences().getBoolean("scope_acknowledged", false) -> showWelcome()
-            !preferences().getBoolean("system_bootstrap_complete", false) -> showSystemInstaller()
+            !isBootstrapComplete() -> showSystemInstaller()
             else -> showHub()
         }
     }
@@ -254,7 +257,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHub() {
-        if (!preferences().getBoolean("system_bootstrap_complete", false)) {
+        if (!isBootstrapComplete()) {
             showSystemInstaller()
             return
         }
@@ -307,7 +310,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             addButton(body, "Importar rootfs por arquivo") {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }, 903)
+                rootfsImportLauncher.launch(arrayOf("*/*"))
             }
         }
     }
@@ -378,14 +381,14 @@ class MainActivity : AppCompatActivity() {
     private fun versionCard(parent: LinearLayout, source: VersionedComponentSource, release: String, publishedAt: String, asset: ReleaseAsset) {
         val box = card(parent)
         box.addView(label(release, 17f, accent))
-        box.addView(label("${asset.name}\n${formatSize(asset.sizeBytes)} • ${publishedAt.take(10)}", 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(label(getString(R.string.download_asset_details, asset.name, formatSize(asset.sizeBytes), publishedAt.take(10)), 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
         addButton(box, "Baixar esta versão", true) { downloadAsset(source, release, asset) }
     }
 
     private fun downloadAsset(source: VersionedComponentSource, release: String, asset: ReleaseAsset) {
         val progressLabel = TextView(this).apply {
             setTextColor(this@MainActivity.text)
-            text = "Preparando ${asset.name}\n0% de ${formatSize(asset.sizeBytes)}"
+            text = getString(R.string.download_preparing, asset.name, formatSize(asset.sizeBytes))
         }
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -397,19 +400,19 @@ class MainActivity : AppCompatActivity() {
             addView(progressLabel)
             addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)).apply { setMargins(0, dp(16), 0, 0) })
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Baixando ${source.title}").setView(panel).setCancelable(false).create()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.download_dialog_title, source.title)).setView(panel).setCancelable(false).create()
         dialog.show()
         lifecycleScope.launch {
             val component = RemoteComponent("${source.id}-${release}", source.title, source.description, source.repositoryUrl, asset.downloadUrl, setOf(diagnostics.abi))
             when (val result = downloads.download(component) { progress -> runOnUiThread {
                 progressBar.isIndeterminate = progress.totalBytes <= 0L
                 progressBar.progress = (progress.fraction * 100).toInt()
-                progressLabel.text = "${progressBar.progress}% • ${formatSize(progress.downloadedBytes)} de ${formatSize(progress.totalBytes)}"
+                progressLabel.text = getString(R.string.download_progress, progressBar.progress, formatSize(progress.downloadedBytes), formatSize(progress.totalBytes))
             } }) {
                 is DownloadResult.Success -> {
                     preferences().edit().putString("downloaded_${source.id}", release).apply()
                     dialog.dismiss()
-                    toast("${source.title} ${release} salvo em ${result.file.name}")
+                    toast(getString(R.string.download_saved, source.title, release, result.file.name))
                 }
                 is DownloadResult.NeedsRepository -> {
                     dialog.dismiss()
@@ -440,7 +443,7 @@ class MainActivity : AppCompatActivity() {
     private fun showTerminal() {
         renderShell("Terminal Linux", Destination.LINUX) { body ->
             val output = TextView(this).apply {
-                text = "LinuxBR terminal\n$ "
+                text = getString(R.string.terminal_prompt)
                 setTextColor(success)
                 textSize = 13f
                 setPadding(dp(14), dp(14), dp(14), dp(14))
@@ -470,10 +473,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 903 || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+    private fun handleImportedRootfs(uri: Uri) {
         runCatching {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val file = copyImport(uri)
@@ -626,6 +626,16 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun activeRootfs() = LinuxEnvironmentResolver.resolve(activeEnvironmentId, rootfsManager.list())
+
+    private fun isBootstrapComplete(): Boolean {
+        val health = RuntimeHealthEngine.assess(prootManager.installed(), activeRootfs(), activeEnvironmentId, storageBridge.sourceDirectory())
+        val complete = RuntimeBootstrapGate.canOpenHub(health, preferences().getBoolean("default_driver_ready", false))
+        if (!complete && preferences().getBoolean("system_bootstrap_complete", false)) {
+            preferences().edit().remove("system_bootstrap_complete").apply()
+        }
+        return complete
+    }
+
     private fun activateEnvironment(id: String) {
         val rootfs = rootfsManager.get(id) ?: return
         activeEnvironmentId = rootfs.id

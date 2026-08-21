@@ -93,7 +93,8 @@ class RootfsArchiveExtractorTest {
             RootfsBackupManager.writeArchive(source, archive)
             val entries = mutableMapOf<String, Boolean>()
             TarArchiveInputStream(GZIPInputStream(BufferedInputStream(archive.inputStream()))).use { input ->
-                generateSequence { input.nextTarEntry }.forEach { entry -> entries[entry.name] = entry.isSymbolicLink }
+                generateSequence { input.nextEntry as? org.apache.commons.compress.archivers.tar.TarArchiveEntry }
+                    .forEach { entry -> entries[entry.name] = entry.isSymbolicLink }
             }
             assertEquals(false, entries["etc/config"])
             assertEquals(true, entries["bin/sh"])

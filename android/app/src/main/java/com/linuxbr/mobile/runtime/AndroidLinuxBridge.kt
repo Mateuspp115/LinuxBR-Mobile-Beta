@@ -41,29 +41,36 @@ class AndroidLinuxBridge(context: Context, sharedDirectory: File) {
 
     suspend fun recordWav(seconds: Int = 5): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            require(hasMicrophonePermission()) { "Permissão de microfone não concedida" }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                throw SecurityException("Permissão de microfone não concedida")
+            }
             val sampleRate = 44_100
             val minBuffer = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             require(minBuffer > 0) { "Microfone indisponível" }
             val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2)
-            require(recorder.state == AudioRecord.STATE_INITIALIZED) { "Não foi possível iniciar o microfone" }
-            microphoneFile.outputStream().use { output ->
-                output.write(ByteArray(44))
-                val buffer = ByteArray(minBuffer)
-                recorder.startRecording()
-                try {
-                    val deadline = System.currentTimeMillis() + seconds.coerceIn(1, 60) * 1_000L
-                    while (System.currentTimeMillis() < deadline) {
-                        val count = recorder.read(buffer, 0, buffer.size)
-                        if (count > 0) output.write(buffer, 0, count)
+            try {
+                require(recorder.state == AudioRecord.STATE_INITIALIZED) { "Não foi possível iniciar o microfone" }
+                microphoneFile.outputStream().use { output ->
+                    output.write(ByteArray(44))
+                    val buffer = ByteArray(minBuffer)
+                    var recording = false
+                    try {
+                        recorder.startRecording()
+                        recording = true
+                        val deadline = System.currentTimeMillis() + seconds.coerceIn(1, 60) * 1_000L
+                        while (System.currentTimeMillis() < deadline) {
+                            val count = recorder.read(buffer, 0, buffer.size)
+                            if (count > 0) output.write(buffer, 0, count)
+                        }
+                    } finally {
+                        if (recording) recorder.stop()
                     }
-                } finally {
-                    recorder.stop()
-                    recorder.release()
                 }
+                writeWavHeader(microphoneFile, sampleRate)
+                microphoneFile
+            } finally {
+                recorder.release()
             }
-            writeWavHeader(microphoneFile, sampleRate)
-            microphoneFile
         }
     }
 

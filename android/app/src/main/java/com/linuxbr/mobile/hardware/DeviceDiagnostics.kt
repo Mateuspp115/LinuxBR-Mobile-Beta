@@ -53,7 +53,7 @@ object DeviceDiagnosticsReader {
         val statFs = StatFs(Environment.getDataDirectory().path)
         val total = statFs.totalBytes.toDouble() / 1_073_741_824.0
         val free = statFs.availableBytes.toDouble() / 1_073_741_824.0
-        val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI
+        val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
         val eglInfo = readEglInfo()
 
         return DeviceDiagnostics(
@@ -70,7 +70,7 @@ object DeviceDiagnosticsReader {
             ramTotalMb = memoryInfo.totalMem / 1_048_576L,
             ramAvailableMb = memoryInfo.availMem / 1_048_576L,
             gpu = eglInfo.renderer,
-            vulkanSupported = android.os.Build.VERSION.SDK_INT >= 24 && context.packageManager.hasSystemFeature("android.hardware.vulkan.level"),
+            vulkanSupported = context.packageManager.hasSystemFeature("android.hardware.vulkan.level"),
             androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             kernel = runCatching { Os.uname().release }.getOrDefault("não disponível"),
             storageFreeGb = free,
