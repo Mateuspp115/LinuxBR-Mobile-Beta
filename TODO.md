@@ -54,4 +54,4 @@
 - [x] Testar e publicar a correção em uma nova release oficial
 - [x] Atualizar metadados, documentação e artefatos para a versão 0.0.4
 - [x] Validar geometricamente a máscara adaptativa renderizada, confirmando a logo inteira na área segura; emulador Android indisponível neste ambiente
-- [ ] Sincronizar novamente a correção do ícone e do checklist à tag v0.0.4, ao ZIP de fonte, checksums e ativos publicados
+- [x] Sincronizar novamente a correção do ícone e do checklist à tag v0.0.4, ao ZIP de fonte, checksums e ativos publicados
