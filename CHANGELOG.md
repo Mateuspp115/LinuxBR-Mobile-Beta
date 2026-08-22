@@ -4,12 +4,36 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
+| [0.0.7](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.7) | Release oficial | Recuperação de falhas, logs persistentes e bootstrap híbrido com PRoot empacotado |
 | 0.0.6 | Em preparação | Sistema visual, estados de produto e layouts expansíveis |
 | [0.0.5](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.5) | Release oficial | Auditoria de segurança, estabilidade e conformidade Android |
 | [0.0.4](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.4) | Release oficial | Bootstrap obrigatório, splash e modo imersivo |
 | [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
 | [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
 | [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## [0.0.7] — 22 de agosto de 2026
+
+### Corrigido
+
+- A abertura ganhou uma camada de recuperação: a aplicação inicializa um journal de crash antes de qualquer manager, a `MainActivity` protege a inicialização e uma tela LinuxBR em paisagem permite salvar o relatório ou tentar novamente.
+- A renderização da logo passou a usar `FIT_CENTER`, padding interno, fallback para o próprio PNG e `allowHardware(false)` no Coil; a moldura deixou de substituir o bitmap da logo durante o carregamento.
+- O ambiente do PRoot agora recebe `PROOT_TMP_DIR=/tmp`, requisito informado pelo projeto de binários portáteis e ausente da sessão anterior.
+
+### Adicionado
+
+- Journal de crash redundante em `SharedPreferences` e arquivo privado, com preservação de mensagem, stack trace limitado, thread, horário, versão e contador consecutivo.
+- Journal de diagnóstico com rotação, limite de tamanho e ação real para salvar um relatório no destino escolhido pelo usuário.
+- Pacote `linuxbr_bootstrap.zip` auditável, contendo somente PRoot oficial para ARM64, ARMv7, x86_64 e x86, hashes conhecidos, manifesto e licença GPLv2.
+- Preparação híbrida persistente: o worker descompacta e valida o PRoot incluso antes de acionar download de rootfs e componentes complementares.
+- As escolhas de XFCE, LXQt, Openbox, Box64, Box86 e FEX passaram a agendar os respectivos workers reais em vez de somente alterar preferências.
+- Documento de auditoria de abertura e matriz de evidências por capacidade.
+
+### Segurança e escopo
+
+- O padrão do LinkA VPN foi adaptado apenas para persistência defensiva de crash e logs. Activities, layouts XML, overlay, permissões e encerramento manual de processo do LinkA não foram copiados.
+- O ZIP recebido do LinkA VPN não continha PRoot, rootfs, Box64, Box86, FEX, drivers ou assets de runtime reutilizáveis. Rootfs, drivers e runtimes de terceiros permanecem sob demanda até haver origem, ABI, licença e hash verificáveis.
+- FEX, X11, GPU, áudio e input conservam suas limitações declaradas; Steam e edição de vídeo acelerada continuam não implementados. Consulte `CAPABILITY_EVIDENCE_v0.0.7.md`.
 
 ## 0.0.6 — Em preparação
 

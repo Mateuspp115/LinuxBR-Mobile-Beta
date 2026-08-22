@@ -36,6 +36,9 @@ import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.linuxbr.mobile.R
 import com.linuxbr.mobile.BuildConfig
+import com.linuxbr.mobile.diagnostics.AppCrashJournal
+import com.linuxbr.mobile.diagnostics.AppDiagnosticLog
+import com.linuxbr.mobile.diagnostics.PendingCrash
 import com.linuxbr.mobile.data.HubApplication
 import com.linuxbr.mobile.data.HubCatalog
 import com.linuxbr.mobile.data.HubCompatibility
@@ -85,8 +88,16 @@ class MainActivity : AppCompatActivity() {
     private var selectedDistribution: LinuxDistribution? = null
     private var terminalSession: TerminalSessionManager.Session? = null
     private var importedRootfs: File? = null
+    private var pendingLogExport = false
     private val rootfsImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(::handleImportedRootfs)
+    }
+    private val diagnosticExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null && pendingLogExport) {
+            val saved = AppDiagnosticLog.writeExport(this, uri)
+            toast(if (saved) "Relatório de diagnóstico salvo." else "Não foi possível salvar o relatório de diagnóstico.")
+        }
+        pendingLogExport = false
     }
 
     private val background = LinuxbrUiTokens.background
@@ -101,24 +112,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        enterImmersiveLandscape()
-        diagnostics = DeviceDiagnosticsReader.read(this)
-        downloads = DownloadManager(this)
-        releases = GitHubReleaseResolver()
-        rootfsManager = RootfsManager(this)
-        prootManager = ProotRuntimeManager(this)
-        environments = LinuxEnvironmentStateStore(this)
-        operations = RuntimeOperationStateStore(this)
-        storageBridge = SharedStorageBridge(this)
-        terminalManager = TerminalSessionManager()
-        sessionFactory = LinuxSessionFactory(terminalManager)
-        selectedDistribution = preferences().getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
-        val installed = rootfsManager.list()
-        val restored = LinuxEnvironmentStartup(environments).restoreActiveId(installed)
-            ?: preferences().getString("active_environment_id", null)
-        activeEnvironmentId = LinuxEnvironmentLaunchResolver.activeId(restored, selectedDistribution?.id, installed)
-        showSplash()
+        runCatching {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            enterImmersiveLandscape()
+            diagnostics = DeviceDiagnosticsReader.read(this)
+            downloads = DownloadManager(this)
+            releases = GitHubReleaseResolver()
+            rootfsManager = RootfsManager(this)
+            prootManager = ProotRuntimeManager(this)
+            environments = LinuxEnvironmentStateStore(this)
+            operations = RuntimeOperationStateStore(this)
+            storageBridge = SharedStorageBridge(this)
+            terminalManager = TerminalSessionManager()
+            sessionFactory = LinuxSessionFactory(terminalManager)
+            selectedDistribution = preferences().getString("selected_distribution", null)?.let { id -> LinuxCatalog.distributions.firstOrNull { it.id == id } }
+            val installed = rootfsManager.list()
+            val restored = LinuxEnvironmentStartup(environments).restoreActiveId(installed)
+                ?: preferences().getString("active_environment_id", null)
+            activeEnvironmentId = LinuxEnvironmentLaunchResolver.activeId(restored, selectedDistribution?.id, installed)
+            showSplash()
+        }.onFailure { error ->
+            AppDiagnosticLog.error("MainActivity", error)
+            showLaunchRecovery(error)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -133,6 +149,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun routeStart() {
         when {
+            AppCrashJournal.pending() != null -> showCrashRecovery(requireNotNull(AppCrashJournal.pending()))
             !preferences().getBoolean("scope_acknowledged", false) -> showWelcome()
             !isBootstrapComplete() -> showSystemInstaller()
             else -> showHub()
@@ -159,13 +176,16 @@ class MainActivity : AppCompatActivity() {
             })
         }
         val logo = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = false
             contentDescription = "Logo LinuxBR Mobile centralizada"
+            background = rounded(if (darkMode) LinuxbrUiTokens.surfaceHigh else Color.rgb(235, 238, 248), LinuxbrUiTokens.radiusLg)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
             load(R.drawable.linuxbr_mobile_logo) {
-                crossfade(220)
-                placeholder(R.drawable.linuxbr_logo_frame)
-                error(R.drawable.linuxbr_logo_frame)
+                crossfade(false)
+                placeholder(R.drawable.linuxbr_mobile_logo)
+                error(R.drawable.linuxbr_mobile_logo)
+                allowHardware(false)
             }
             alpha = 0f
             animate().alpha(1f).setDuration(380L).setStartDelay(130L).start()
@@ -198,6 +218,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showCrashRecovery(crash: PendingCrash) {
+        renderFullscreen("Recuperação do aplicativo") { body ->
+            introCard(body, "Uma falha anterior foi registrada", "O LinuxBR preservou um relatório local antes do encerramento. Você pode salvá-lo para análise ou limpar o aviso e continuar a preparação.", error)
+            val details = card(body)
+            details.addView(statusChip("Falha ${crash.consecutiveCount} registrada", error))
+            details.addView(label("${crash.exceptionClass.substringAfterLast('.')} • ${crash.timestamp}\n${crash.message}", 14f, muted).apply { setPadding(0, dp(LinuxbrUiTokens.spaceSm), 0, 0) })
+            addButton(body, "Salvar relatório de diagnóstico", true) { requestDiagnosticExport() }
+            addButton(body, "Limpar aviso e continuar") {
+                AppCrashJournal.clearPending()
+                AppDiagnosticLog.info("CrashRecovery", "Aviso de crash confirmado pelo usuário")
+                routeStart()
+            }
+        }
+    }
+
+    private fun showLaunchRecovery(error: Throwable) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(22), dp(28), dp(22))
+            setBackgroundColor(this@MainActivity.background)
+            gravity = Gravity.CENTER
+        }
+        root.addView(label("LinuxBR Mobile", 26f, text).apply { typeface = Typeface.DEFAULT_BOLD })
+        root.addView(label("A inicialização encontrou um problema, mas o relatório local foi preservado. Tente abrir novamente ou salve o diagnóstico.", 15f, muted).apply { setPadding(0, dp(16), 0, dp(16)) })
+        val action = Button(this).apply {
+            text = "Salvar relatório de diagnóstico"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = rounded(accent, LinuxbrUiTokens.radiusSm)
+            setOnClickListener { requestDiagnosticExport() }
+        }
+        root.addView(action, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(LinuxbrUiTokens.touchTarget)))
+        val retry = Button(this).apply {
+            text = "Tentar abrir novamente"
+            isAllCaps = false
+            setTextColor(accent)
+            background = rounded(surfaceHigh, LinuxbrUiTokens.radiusSm)
+            setOnClickListener { recreate() }
+        }
+        root.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(LinuxbrUiTokens.touchTarget)).apply { setMargins(0, dp(LinuxbrUiTokens.spaceSm), 0, 0) })
+        setContentView(root)
+    }
+
+    private fun requestDiagnosticExport() {
+        pendingLogExport = true
+        diagnosticExportLauncher.launch("linuxbr-diagnostico-${System.currentTimeMillis()}.txt")
+    }
+
     private fun showSystemInstaller() {
         renderFullscreen("Instalando arquivos do sistema") { body ->
             val health = RuntimeHealthEngine.assess(prootManager.installed(), activeRootfs(), activeEnvironmentId, storageBridge.sourceDirectory())
@@ -224,12 +292,12 @@ class MainActivity : AppCompatActivity() {
             }
             if (!health.prootReady && !preferences().getBoolean("bootstrap_started", false)) {
                 preferences().edit().putBoolean("bootstrap_started", true).apply()
-                RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
+                RuntimeInstallationWorker.enqueueBundledBootstrap(this, diagnostics.abi)
             }
             if (!health.prootReady && operation?.stage?.name == "FAILED") {
-                addButton(body, "Tentar baixar PRoot novamente", true) {
+                addButton(body, "Tentar preparar recursos essenciais novamente", true) {
                     preferences().edit().putBoolean("bootstrap_started", true).apply()
-                    RuntimeInstallationWorker.enqueueProot(this, diagnostics.abi)
+                    RuntimeInstallationWorker.enqueueBundledBootstrap(this, diagnostics.abi)
                     showSystemInstaller()
                 }
             }
@@ -328,12 +396,26 @@ class MainActivity : AppCompatActivity() {
             val desktop = spinner(body, "Interface Linux", listOf("Sem desktop", "XFCE", "LXQt", "Openbox"))
             val architecture = spinner(body, "Compatibilidade", listOf("ARM64 nativo", "Box64 opcional", "FEX opcional", "Box86 opcional"))
             addButton(body, "Salvar configurações", true) {
+                val selectedDesktop = desktop.selectedItem.toString()
+                val selectedCompatibility = architecture.selectedItem.toString()
                 preferences().edit()
                     .putString("backend", backend.selectedItem.toString())
-                    .putString("desktop", desktop.selectedItem.toString())
-                    .putString("architecture", architecture.selectedItem.toString())
+                    .putString("desktop", selectedDesktop)
+                    .putString("architecture", selectedCompatibility)
                     .apply()
-                toast("Configurações salvas. O hub foi filtrado para este perfil.")
+                val scheduled = mutableListOf<String>()
+                when (selectedDesktop) {
+                    "XFCE" -> { RuntimeMaintenanceWorker.enqueueDesktop(this, diagnostics.abi, com.linuxbr.mobile.runtime.DesktopEnvironment.XFCE); scheduled += "XFCE" }
+                    "LXQt" -> { RuntimeMaintenanceWorker.enqueueDesktop(this, diagnostics.abi, com.linuxbr.mobile.runtime.DesktopEnvironment.LXQT); scheduled += "LXQt" }
+                    "Openbox" -> { RuntimeMaintenanceWorker.enqueueDesktop(this, diagnostics.abi, com.linuxbr.mobile.runtime.DesktopEnvironment.OPENBOX); scheduled += "Openbox" }
+                }
+                when (selectedCompatibility) {
+                    "Box64 opcional" -> { RuntimeMaintenanceWorker.enqueueCompatibility(this, diagnostics.abi, com.linuxbr.mobile.runtime.CompatibilityRuntime.BOX64); scheduled += "Box64" }
+                    "Box86 opcional" -> { RuntimeMaintenanceWorker.enqueueCompatibility(this, diagnostics.abi, com.linuxbr.mobile.runtime.CompatibilityRuntime.BOX86); scheduled += "Box86" }
+                    "FEX opcional" -> { RuntimeMaintenanceWorker.enqueueCompatibility(this, diagnostics.abi, com.linuxbr.mobile.runtime.CompatibilityRuntime.FEX); scheduled += "FEX" }
+                }
+                AppDiagnosticLog.info("Settings", "Perfil salvo: desktop=$selectedDesktop, compatibilidade=$selectedCompatibility")
+                toast(if (scheduled.isEmpty()) "Configurações salvas. O hub foi filtrado para este perfil." else "Configurações salvas. Instalação agendada: ${scheduled.joinToString()}.")
             }
             section(body, "Drivers e runtimes por versão")
             val compatibility = currentCompatibility()
@@ -342,6 +424,8 @@ class MainActivity : AppCompatActivity() {
             sources.forEach { source -> versionedSourceCard(body, source) }
             section(body, "Operações do ambiente")
             FutureSurfaceCatalog.environmentOperations.forEach { futureSurfaceCard(body, it) }
+            section(body, "Diagnóstico")
+            addButton(body, "Salvar relatório de diagnóstico") { requestDiagnosticExport() }
             addButton(body, "Arquivos do sistema") { showSystemInstaller() }
         }
     }

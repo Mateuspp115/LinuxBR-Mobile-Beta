@@ -22,6 +22,8 @@ sealed interface ProotInstallResult {
 class ProotRuntimeManager(private val context: Context) {
     private val runtimeDir = File(context.filesDir, "linuxbr/runtime").apply { mkdirs() }
 
+    internal fun contextForBootstrap(): Context = context
+
     companion object {
         fun defaultUrlFor(abi: String): String? = when (abi) {
             "arm64-v8a" -> "https://skirsten.github.io/proot-portable-android-binaries/aarch64/proot"
@@ -95,6 +97,27 @@ class ProotRuntimeManager(private val context: Context) {
             ProotInstallResult.Failure(error.message ?: "Falha ao instalar PRoot")
         } finally {
             connection.disconnect()
+        }
+    }
+
+    fun installFromBundled(source: File, abi: String, expectedSha256: String): ProotInstallResult {
+        if (!source.isFile || !isExpectedElf(source, abi)) return ProotInstallResult.Failure("O PRoot empacotado não é um ELF compatível com $abi.")
+        val hash = sha256(source)
+        if (!hash.equals(expectedSha256, true)) return ProotInstallResult.Failure("Checksum do PRoot empacotado não confere.")
+        val binary = File(runtimeDir, "proot")
+        val temporary = File(runtimeDir, "proot.bundled.part")
+        return runCatching {
+            source.copyTo(temporary, overwrite = true)
+            if (binary.exists()) binary.delete()
+            require(temporary.renameTo(binary) && binary.setExecutable(true, false)) { "Não foi possível preparar o PRoot empacotado." }
+            val smoke = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start().let { process ->
+                process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
+            }
+            File(runtimeDir, "proot.properties").writeText("abi=$abi\nsha256=$hash\nverified=$smoke\nsource=bundled\n")
+            if (!smoke) ProotInstallResult.Failure("PRoot empacotado falhou no teste de execução.") else ProotInstallResult.Success(ProotRuntime(binary, abi, hash, true))
+        }.getOrElse { error ->
+            temporary.delete()
+            ProotInstallResult.Failure(error.message ?: "Falha ao instalar PRoot empacotado.")
         }
     }
 

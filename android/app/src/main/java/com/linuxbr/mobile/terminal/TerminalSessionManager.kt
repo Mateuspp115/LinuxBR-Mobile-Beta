@@ -36,6 +36,7 @@ class TerminalSessionManager {
             "LANG" to "C.UTF-8",
             "TERM" to "xterm-256color",
             "TMPDIR" to "/tmp",
+            "PROOT_TMP_DIR" to "/tmp",
             "XDG_RUNTIME_DIR" to "/tmp/runtime-linuxbr",
             "DISPLAY" to ":0",
         )

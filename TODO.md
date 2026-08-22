@@ -68,3 +68,9 @@
 - [x] Auditar a interface Android existente e documentar a arquitetura de informação, componentes, estados e responsividade da próxima versão
 - [x] Reestruturar os layouts Android com tokens visuais, componentes reutilizáveis, estados de carregamento/erro/vazio e superfícies preparadas para funções futuras
 - [x] Atualizar versão, testes, changelog, APK assinado e release oficial com fontes, ativos e checksums
+- [x] Mapear a falha de abertura, as rotas de inicialização e o mecanismo de proteção/logs do LinkA VPN sem executar código não confiável
+- [x] Adaptar proteção contra falhas e retenção/exportação de logs ao LinuxBR, preservando a identidade visual e as funções existentes
+- [x] Corrigir a proporção da logo com Coil e garantir a abertura em paisagem imersiva
+- [x] Implementar bootstrap híbrido verificável com recursos essenciais empacotados, descompactação segura, progresso persistido e downloads complementares sob demanda
+- [ ] Completar e validar os caminhos de PRoot, rootfs, orquestração, X11, desktop, gráficos, runtimes de compatibilidade, áudio, input e runtime persistente conforme fontes e ativos disponíveis
+- [ ] Publicar nova versão oficial com changelog, relatório de evidências, APK assinado, fontes, ativos e checksums

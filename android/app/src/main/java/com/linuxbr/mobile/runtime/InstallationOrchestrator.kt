@@ -25,6 +25,7 @@ import java.util.Properties
 enum class RuntimeOperationStage {
     IDLE,
     PREPARING,
+    EXTRACTING_BUNDLE,
     INSTALLING_PROOT,
     DOWNLOADING_ROOTFS,
     EXTRACTING_ROOTFS,
@@ -153,6 +154,31 @@ class InstallationOrchestrator(
     private val sharedStorageBridge: SharedStorageBridge,
     private val operationStateStore: RuntimeOperationStateStore,
 ) {
+    private fun prootRuntimeManagerContext(): Context = prootRuntimeManager.contextForBootstrap()
+
+    suspend fun prepareBundledBootstrap(
+        abi: String,
+        onProgress: (RuntimeOperationState) -> Unit = {},
+    ): RuntimeInstallationResult {
+        val operationId = "bundled-bootstrap"
+        publish(operationId, null, abi, RuntimeOperationStage.PREPARING, "Preparando recursos essenciais incluídos no aplicativo.", onProgress)
+        return when (val result = BundledBootstrapManager(prootRuntimeManagerContext()).prepare(abi) { progress ->
+            publish(operationId, null, abi, RuntimeOperationStage.EXTRACTING_BUNDLE, progress.message, onProgress, null, progress.completedBytes, progress.totalBytes)
+        }) {
+            is BundledBootstrapResult.Success -> {
+                val health = RuntimeHealthEngine.assess(
+                    prootRuntimeManager.installed(),
+                    null,
+                    environmentStateStore.load()?.id,
+                    sharedStorageBridge.sourceDirectory(),
+                )
+                publish(operationId, null, abi, RuntimeOperationStage.READY, "PRoot do pacote essencial validado. O rootfs Linux será preparado na próxima etapa.", onProgress)
+                RuntimeInstallationResult.Success(null, health)
+            }
+            is BundledBootstrapResult.Failure -> fail(operationId, null, abi, result.message, false, onProgress)
+        }
+    }
+
     suspend fun installProot(
         abi: String,
         operationId: String = "proot-runtime",
@@ -364,6 +390,7 @@ class RuntimeInstallationWorker(
         val archivePath = inputData.getString(KEY_ARCHIVE_PATH)
         val importedUrl = inputData.getString(KEY_IMPORTED_URL)
         val targetId = inputData.getString(KEY_TARGET_ID)
+        val bundledBootstrap = inputData.getBoolean(KEY_BUNDLED_BOOTSTRAP, false)
         val orchestrator = InstallationOrchestrator(
             ProotRuntimeManager(applicationContext),
             DownloadManager(applicationContext),
@@ -373,6 +400,7 @@ class RuntimeInstallationWorker(
             stateStore,
         )
         val result = when {
+            bundledBootstrap -> orchestrator.prepareBundledBootstrap(abi, ::reportProgress)
             archivePath != null && targetId != null -> orchestrator.installImportedArchive(abi, targetId, File(archivePath), ::reportProgress)
             importedUrl != null && targetId != null -> orchestrator.downloadAndInstallImportedUrl(abi, targetId, importedUrl, ::reportProgress)
             distributionId == null -> orchestrator.installProot(abi, onProgress = ::reportProgress)
@@ -405,6 +433,9 @@ class RuntimeInstallationWorker(
         private const val KEY_ARCHIVE_PATH = "archivePath"
         private const val KEY_IMPORTED_URL = "importedUrl"
         private const val KEY_TARGET_ID = "targetId"
+        private const val KEY_BUNDLED_BOOTSTRAP = "bundledBootstrap"
+
+        fun enqueueBundledBootstrap(context: Context, abi: String) = enqueue(context, abi, null, bundledBootstrap = true)
 
         fun enqueueProot(context: Context, abi: String) = enqueue(context, abi, null)
 
@@ -423,6 +454,7 @@ class RuntimeInstallationWorker(
             archivePath: String? = null,
             importedUrl: String? = null,
             targetId: String? = null,
+            bundledBootstrap: Boolean = false,
         ) {
             val input = workDataOf(
                 KEY_ABI to abi,
@@ -430,14 +462,14 @@ class RuntimeInstallationWorker(
                 KEY_ARCHIVE_PATH to archivePath,
                 KEY_IMPORTED_URL to importedUrl,
                 KEY_TARGET_ID to targetId,
+                KEY_BUNDLED_BOOTSTRAP to bundledBootstrap,
             )
-            val request = OneTimeWorkRequestBuilder<RuntimeInstallationWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            val builder = OneTimeWorkRequestBuilder<RuntimeInstallationWorker>()
                 .setInputData(input)
                 .addTag("linuxbr-runtime-install")
-                .build()
-            val uniqueName = "linuxbr-runtime-${distributionId ?: targetId ?: "proot"}"
-            WorkManager.getInstance(context).enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+            if (!bundledBootstrap) builder.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            val uniqueName = "linuxbr-runtime-${if (bundledBootstrap) "bundled-bootstrap" else distributionId ?: targetId ?: "proot"}"
+            WorkManager.getInstance(context).enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, builder.build())
         }
     }
 }

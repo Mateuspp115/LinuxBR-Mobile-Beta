@@ -44,6 +44,7 @@ import com.linuxbr.mobile.download.ReleaseAsset
 import com.linuxbr.mobile.ui.FutureSurfaceCatalog
 import com.linuxbr.mobile.ui.SetupSurfaceState
 import com.linuxbr.mobile.ui.SetupSurfaceStateMapper
+import com.linuxbr.mobile.runtime.BundledBootstrapManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -203,6 +204,7 @@ class DownloadAndRootfsTest {
         assertEquals("/usr/local/bin:/usr/bin:/bin", environment["PATH"])
         assertEquals("xterm-256color", environment["TERM"])
         assertEquals("/tmp", environment["TMPDIR"])
+        assertEquals("/tmp", environment["PROOT_TMP_DIR"])
         assertEquals("/tmp/runtime-linuxbr", environment["XDG_RUNTIME_DIR"])
         assertEquals(":0", environment["DISPLAY"])
     }
@@ -524,12 +526,22 @@ class DownloadAndRootfsTest {
         assertEquals(0.2f, SetupSurfaceStateMapper.resolve(pending, false, inProgress).progressFraction)
         assertEquals(SetupSurfaceState.RECOVERABLE_ERROR, SetupSurfaceStateMapper.resolve(pending, false, failed).state)
         assertTrue(SetupSurfaceStateMapper.resolve(pending, false, failed).canRetry)
+
+        val unpacking = inProgress.copy(stage = RuntimeOperationStage.EXTRACTING_BUNDLE, message = "Descompactando recursos essenciais.")
+        assertEquals(SetupSurfaceState.IN_PROGRESS, SetupSurfaceStateMapper.resolve(pending, false, unpacking).state)
     }
 
     @Test
     fun `catálogo de superfícies futuras mantém áreas de produto identificáveis`() {
         assertEquals(setOf("backup-restore", "performance-profile", "runtime-diagnostics"), FutureSurfaceCatalog.environmentOperations.map { it.id }.toSet())
         assertTrue(FutureSurfaceCatalog.environmentOperations.all { it.title.isNotBlank() && it.description.isNotBlank() })
+    }
+
+    @Test
+    fun `bundle essencial usa somente caminho PRoot da ABI selecionada`() {
+        assertEquals("proot/arm64-v8a/proot", BundledBootstrapManager.prootPathFor("arm64-v8a"))
+        assertEquals("proot/x86/proot", BundledBootstrapManager.prootPathFor("x86"))
+        assertTrue(BundledBootstrapManager.ASSET_NAME.endsWith(".zip"))
     }
 
     @Test
