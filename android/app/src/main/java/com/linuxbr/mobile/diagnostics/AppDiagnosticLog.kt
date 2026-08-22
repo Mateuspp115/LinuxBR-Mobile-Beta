@@ -57,6 +57,8 @@ object AppDiagnosticLog {
 
     fun recent(limit: Int = 200): List<String> = entries.takeLast(limit.coerceIn(1, MAX_ENTRIES))
 
+    fun isReady(): Boolean = initialized
+
     fun writeExport(context: Context, destination: Uri): Boolean = runCatching {
         context.contentResolver.openOutputStream(destination)?.bufferedWriter()?.use { output ->
             output.appendLine("LinuxBR Mobile ${BuildConfig.VERSION_NAME} — Relatório de diagnóstico")

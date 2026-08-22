@@ -94,6 +94,8 @@ object AppCrashJournal {
 
     fun journalFile(): File? = if (initialized) journalFile else null
 
+    fun isReady(): Boolean = initialized
+
     private fun writeFile(crash: PendingCrash) {
         val temporary = File(journalFile.parentFile, "$FILE_NAME.part")
         temporary.writeText(

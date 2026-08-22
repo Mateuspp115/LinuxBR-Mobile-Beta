@@ -1,0 +1,2 @@
+50fcdbbf331ed1736f3e65b2ed60f99904739b1d74fe42ce7a90cd8f25fd2589  LinuxBR-Mobile-v0.0.8.apk
+cbc9504eb0805192397a00743b49d751d94252addb2537349f5eed230b5aa898  LinuxBR-Mobile-v0.0.8-debug.apk

@@ -1,4 +1,4 @@
-# Project TODO — LinuxBR Mobile v0.0.7
+# Project TODO — LinuxBR Mobile v0.0.8
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
@@ -74,3 +74,14 @@
 - [x] Implementar bootstrap híbrido verificável com recursos essenciais empacotados, descompactação segura, progresso persistido e downloads complementares sob demanda
 - [ ] Completar e validar os caminhos de PRoot, rootfs, orquestração, X11, desktop, gráficos, runtimes de compatibilidade, áudio, input e runtime persistente conforme fontes e ativos disponíveis
 - [x] Publicar nova versão oficial com changelog, relatório de evidências, APK assinado, fontes, ativos e checksums
+- [x] Auditar estaticamente o sistema de testes do LinkA VPN e a fonte do Winlator, reutilizando somente contratos seguros sem copiar layouts
+- [x] Criar painel LinuxBR de testes executáveis no aparelho para Crash Guard, logs, bootstrap, PRoot, rootfs, gráficos, X11, áudio, input e compatibilidade
+- [x] Implementar manifesto de componentes híbridos com origem, licença, ABI, hash, estado instalado e política de atualização
+- [x] Adicionar drivers padrão apenas após verificar origem e distribuição, com catálogo Turnip de versão equilibrada e versão atual pré-preparadas; demais versões sob demanda
+- [ ] Atualizar build, testes, changelog, APK assinado, fontes, ativos e release oficial da próxima versão
+- [ ] Publicar a release oficial v0.0.8 no GitHub com APK assinado, fonte, changelog, notas, relatórios, logs e checksums
+- [ ] Verificar a release v0.0.8 publicada e todos os ativos enviados antes do checkpoint
+- [x] Adicionar ao painel verificações executáveis de backend gráfico, arquivos Turnip/ICD no rootfs e estado do desktop
+- [x] Implementar catálogo persistido de componentes híbridos com origem, licença, ABI, hashes, estado instalado e política de atualização
+- [x] Cobrir em testes unitários o catálogo persistido e as verificações gráficas e de desktop
+- [x] Cobrir HybridComponentStateStore para instalação, invalidação, consulta de estado e isolamento por ambiente/rootfs

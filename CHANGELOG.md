@@ -4,6 +4,7 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
+| [0.0.8](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.8) | Release oficial | Painel de testes no aparelho e drivers Turnip híbridos por ABI/GPU |
 | [0.0.7](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.7) | Release oficial | Recuperação de falhas, logs persistentes e bootstrap híbrido com PRoot empacotado |
 | 0.0.6 | Em preparação | Sistema visual, estados de produto e layouts expansíveis |
 | [0.0.5](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.5) | Release oficial | Auditoria de segurança, estabilidade e conformidade Android |

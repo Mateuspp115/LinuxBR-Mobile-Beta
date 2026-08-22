@@ -39,6 +39,10 @@ import com.linuxbr.mobile.BuildConfig
 import com.linuxbr.mobile.diagnostics.AppCrashJournal
 import com.linuxbr.mobile.diagnostics.AppDiagnosticLog
 import com.linuxbr.mobile.diagnostics.PendingCrash
+import com.linuxbr.mobile.diagnostics.RuntimeSelfTestEngine
+import com.linuxbr.mobile.diagnostics.RuntimeSelfTestResult
+import com.linuxbr.mobile.diagnostics.RuntimeSelfTestStatus
+import com.linuxbr.mobile.diagnostics.RuntimeSelfTestStore
 import com.linuxbr.mobile.data.HubApplication
 import com.linuxbr.mobile.data.HubCatalog
 import com.linuxbr.mobile.data.HubCompatibility
@@ -67,6 +71,10 @@ import com.linuxbr.mobile.runtime.SharedStorageBridge
 import com.linuxbr.mobile.runtime.LinuxSessionFactory
 import com.linuxbr.mobile.runtime.GraphicsBackend
 import com.linuxbr.mobile.runtime.RuntimeMaintenanceWorker
+import com.linuxbr.mobile.runtime.BundledDriverManager
+import com.linuxbr.mobile.runtime.ComponentInstallState
+import com.linuxbr.mobile.runtime.HybridComponentCatalog
+import com.linuxbr.mobile.runtime.HybridComponentStateStore
 import com.linuxbr.mobile.terminal.TerminalSessionManager
 import kotlinx.coroutines.launch
 import java.io.File
@@ -418,15 +426,129 @@ class MainActivity : AppCompatActivity() {
                 toast(if (scheduled.isEmpty()) "Configurações salvas. O hub foi filtrado para este perfil." else "Configurações salvas. Instalação agendada: ${scheduled.joinToString()}.")
             }
             section(body, "Drivers e runtimes por versão")
+            bundledTurnipCatalog(body)
             val compatibility = currentCompatibility()
             val sources = HubCatalog.versionedComponents.filter { compatibility.supports(it) }
             if (sources.isEmpty()) introCard(body, "Nenhum componente compatível", "Não há driver ou runtime listado para a ABI e GPU detectadas.", warning)
             sources.forEach { source -> versionedSourceCard(body, source) }
+            section(body, "Catálogo híbrido")
+            addButton(body, "Ver componentes e integridade") { showHybridComponentCatalog() }
             section(body, "Operações do ambiente")
             FutureSurfaceCatalog.environmentOperations.forEach { futureSurfaceCard(body, it) }
             section(body, "Diagnóstico")
+            addButton(body, "Executar testes no aparelho", true) { showDeviceTests() }
             addButton(body, "Salvar relatório de diagnóstico") { requestDiagnosticExport() }
             addButton(body, "Arquivos do sistema") { showSystemInstaller() }
+        }
+    }
+
+    private fun bundledTurnipCatalog(parent: LinearLayout) {
+        if (!BundledDriverManager.supportsTurnip(diagnostics)) {
+            introCard(parent, "Driver padrão do aparelho", "Este perfil usa o OpenGL do sistema. As versões Turnip incluídas são restritas a ARM64 com Adreno 6xx detectada; nenhum driver adicional será aplicado neste aparelho.", muted)
+            return
+        }
+        val rootfs = activeRootfs()
+        val manager = BundledDriverManager(this)
+        BundledDriverManager.turnipDrivers.forEach { driver ->
+            val installed = rootfs?.let { manager.installedVersion(it.id) } == driver.version
+            val box = card(parent)
+            box.addView(label(driver.title, 17f, accent))
+            box.addView(label(driver.description, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            box.addView(statusChip(if (installed) "Instalado neste ambiente" else "Incluído no aplicativo", if (installed) success else accent).apply { setPadding(0, dp(10), 0, 0) })
+            addButton(box, if (installed) "Reinstalar ${driver.title}" else "Instalar ${driver.title}", !installed) {
+                val environment = activeRootfs()
+                if (environment == null) {
+                    toast("Instale e ative um rootfs Linux antes de aplicar um driver Turnip.")
+                } else {
+                    RuntimeMaintenanceWorker.enqueueBundledTurnip(this, diagnostics.abi, driver.version)
+                    AppDiagnosticLog.info("BundledDriver", "Instalação solicitada: ${driver.title} em ${environment.id}")
+                    toast("${driver.title} será instalado no ambiente ativo.")
+                    showSettings()
+                }
+            }
+        }
+    }
+
+    private fun showHybridComponentCatalog() {
+        renderShell("Componentes híbridos", Destination.SETTINGS) { body ->
+            introCard(body, "Origem e estado", "Cada entrada registra origem, licença, ABI, hash quando o artefato é empacotado e a política de atualização. O estado instalado é guardado por ambiente Linux.", accent)
+            val environmentId = activeRootfs()?.id
+            val store = HybridComponentStateStore(this)
+            val compatible = HybridComponentCatalog.definitions.filter { definition ->
+                definition.supportedAbis.contains(diagnostics.abi) && (definition.gpuFamilies.isEmpty() || definition.gpuFamilies.contains(diagnostics.gpuFamily))
+            }
+            if (compatible.isEmpty()) emptyState(body, "Nenhum componente compatível", "Não há componente híbrido declarado para a ABI e GPU detectadas.")
+            compatible.forEach { definition ->
+                val state = store.status(definition, environmentId)
+                val color = when (state) {
+                    ComponentInstallState.INSTALLED -> success
+                    ComponentInstallState.INVALID -> error
+                    ComponentInstallState.EXTERNAL_DEPENDENCY -> muted
+                    ComponentInstallState.AVAILABLE -> warning
+                }
+                val stateLabel = when (state) {
+                    ComponentInstallState.INSTALLED -> "Instalado"
+                    ComponentInstallState.INVALID -> "Integridade pendente"
+                    ComponentInstallState.EXTERNAL_DEPENDENCY -> "Dependência externa"
+                    ComponentInstallState.AVAILABLE -> "Disponível"
+                }
+                val card = card(body)
+                card.addView(label(definition.title, 17f, text))
+                card.addView(label("${definition.version} • ${definition.delivery} • atualização ${definition.updatePolicy}", 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+                card.addView(label("Origem: ${definition.sourceUrl}\nLicença: ${definition.license}\nHash: ${definition.sha256 ?: "verificado na origem/release"}", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+                card.addView(statusChip(stateLabel, color).apply { setPadding(0, dp(10), 0, 0) })
+            }
+        }
+    }
+
+    private fun showDeviceTests() {
+        lateinit var resultsArea: LinearLayout
+        renderShell("Testes do aparelho", Destination.SETTINGS) { body ->
+            introCard(body, "Validação local", "Os testes não baixam nem modificam drivers. Eles verificam o Crash Guard, bundle, PRoot, rootfs, armazenamento, sessão, X11, áudio, input e runtimes configurados neste aparelho.", accent)
+            addButton(body, "Executar testes agora", true) { runDeviceTests(resultsArea) }
+            addButton(body, "Salvar relatório de diagnóstico") { requestDiagnosticExport() }
+            section(body, "Resultados")
+            resultsArea = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            body.addView(resultsArea)
+            renderDeviceTestResults(resultsArea, RuntimeSelfTestStore(this).load())
+        }
+    }
+
+    private fun runDeviceTests(target: LinearLayout) {
+        target.removeAllViews()
+        repeat(3) { skeletonCard(target) }
+        lifecycleScope.launch {
+            val results = RuntimeSelfTestEngine(this@MainActivity).run()
+            runOnUiThread {
+                renderDeviceTestResults(target, results)
+                toast("${results.count { it.status == RuntimeSelfTestStatus.PASSED }} de ${results.size} verificações aprovadas.")
+            }
+        }
+    }
+
+    private fun renderDeviceTestResults(target: LinearLayout, results: List<RuntimeSelfTestResult>) {
+        target.removeAllViews()
+        if (results.isEmpty()) {
+            emptyState(target, "Nenhum teste executado", "Execute os testes neste aparelho para registrar o estado real de cada subsistema.")
+            return
+        }
+        results.forEach { result ->
+            val color = when (result.status) {
+                RuntimeSelfTestStatus.PASSED -> success
+                RuntimeSelfTestStatus.FAILED -> error
+                RuntimeSelfTestStatus.NOT_CONFIGURED -> warning
+                RuntimeSelfTestStatus.EXTERNAL_DEPENDENCY -> muted
+            }
+            val label = when (result.status) {
+                RuntimeSelfTestStatus.PASSED -> "Aprovado"
+                RuntimeSelfTestStatus.FAILED -> "Falhou"
+                RuntimeSelfTestStatus.NOT_CONFIGURED -> "Não configurado"
+                RuntimeSelfTestStatus.EXTERNAL_DEPENDENCY -> "Dependência externa"
+            }
+            val card = card(target)
+            card.addView(label(result.title, 16f, text))
+            card.addView(label(result.detail, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            card.addView(statusChip(label, color).apply { setPadding(0, dp(10), 0, 0) })
         }
     }
 

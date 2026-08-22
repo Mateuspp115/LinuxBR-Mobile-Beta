@@ -45,6 +45,12 @@ import com.linuxbr.mobile.ui.FutureSurfaceCatalog
 import com.linuxbr.mobile.ui.SetupSurfaceState
 import com.linuxbr.mobile.ui.SetupSurfaceStateMapper
 import com.linuxbr.mobile.runtime.BundledBootstrapManager
+import com.linuxbr.mobile.runtime.BundledDriverManager
+import com.linuxbr.mobile.hardware.DeviceDiagnostics
+import com.linuxbr.mobile.runtime.HybridComponentCatalog
+import com.linuxbr.mobile.runtime.ComponentDelivery
+import com.linuxbr.mobile.runtime.ComponentInstallState
+import com.linuxbr.mobile.runtime.HybridComponentStateStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,14 +77,14 @@ import kotlin.coroutines.EmptyCoroutineContext
 
 class DownloadAndRootfsTest {
     private fun memoryPreferences(): SharedPreferences {
-        val values = mutableMapOf<String, String>()
+        val values = mutableMapOf<String, Any?>()
         lateinit var editor: SharedPreferences.Editor
         editor = Proxy.newProxyInstance(
             SharedPreferences.Editor::class.java.classLoader,
             arrayOf(SharedPreferences.Editor::class.java),
         ) { proxy, method, args ->
             when (method.name) {
-                "putString" -> { values[args[0] as String] = args[1] as String; proxy }
+                "putString", "putLong" -> { values[args[0] as String] = args[1]; proxy }
                 "remove" -> { values.remove(args[0] as String); proxy }
                 "apply" -> null
                 "commit" -> true
@@ -90,7 +96,8 @@ class DownloadAndRootfsTest {
             arrayOf(SharedPreferences::class.java),
         ) { _, method, args ->
             when (method.name) {
-                "getString" -> values[args[0] as String] ?: args[1] as String?
+                "getString" -> values[args[0] as String] as? String ?: args[1] as String?
+                "getLong" -> values[args[0] as String] as? Long ?: args[1] as Long
                 "edit" -> editor
                 "contains" -> values.containsKey(args[0] as String)
                 "getAll" -> values.toMap()
@@ -542,6 +549,59 @@ class DownloadAndRootfsTest {
         assertEquals("proot/arm64-v8a/proot", BundledBootstrapManager.prootPathFor("arm64-v8a"))
         assertEquals("proot/x86/proot", BundledBootstrapManager.prootPathFor("x86"))
         assertTrue(BundledBootstrapManager.ASSET_NAME.endsWith(".zip"))
+    }
+
+    @Test
+    fun `catálogo Turnip empacotado restringe driver a Adreno 6xx arm64`() {
+        val compatible = DeviceDiagnostics("arm64-v8a", "ARM64 nativo", "Teste", 8, 8192, 4096, "Adreno (TM) 640", true, "Android", "kernel", 20.0, 32.0, false)
+        val incompatibleGpu = compatible.copy(gpu = "Mali-G78")
+        val incompatibleAbi = compatible.copy(abi = "armeabi-v7a")
+        assertTrue(BundledDriverManager.supportsTurnip(compatible))
+        assertFalse(BundledDriverManager.supportsTurnip(incompatibleGpu))
+        assertFalse(BundledDriverManager.supportsTurnip(incompatibleAbi))
+        assertEquals(setOf("25.0.0", "26.1.0"), BundledDriverManager.turnipDrivers.map { it.version }.toSet())
+    }
+
+    @Test
+    fun `catálogo híbrido declara fonte atualização e entrega dos componentes`() {
+        val turnip = requireNotNull(HybridComponentCatalog.find("turnip-current"))
+        val proot = requireNotNull(HybridComponentCatalog.find("proot"))
+        val box64 = requireNotNull(HybridComponentCatalog.find("box64"))
+        assertEquals(ComponentDelivery.BUNDLED, turnip.delivery)
+        assertTrue(turnip.sha256?.length == 64)
+        assertTrue(turnip.sourceUrl.contains("github.com"))
+        assertEquals(ComponentDelivery.BUNDLED, proot.delivery)
+        assertEquals(ComponentDelivery.ON_DEMAND, box64.delivery)
+        assertTrue(HybridComponentCatalog.definitions.all { it.licenseUrl.isNotBlank() && it.supportedAbis.isNotEmpty() })
+    }
+
+    @Test
+    fun `contratos de gráficos e desktop preservam comandos verificáveis`() {
+        val graphics = GraphicsRuntimeManager()
+        assertTrue(graphics.isValidated(graphics.profile(GraphicsBackend.VULKAN), "Vulkan Instance Version: 1.3"))
+        assertTrue(graphics.isValidated(graphics.profile(GraphicsBackend.OPENGL), "OpenGL renderer string: Mesa"))
+        assertFalse(graphics.isValidated(graphics.profile(GraphicsBackend.ZINK), "OpenGL renderer string: Mesa"))
+        assertEquals("startxfce4", LinuxPackageManager.desktopCommand(DesktopEnvironment.XFCE))
+        assertEquals("startlxqt", LinuxPackageManager.desktopCommand(DesktopEnvironment.LXQT))
+        assertEquals("openbox", LinuxPackageManager.desktopCommand(DesktopEnvironment.OPENBOX))
+    }
+
+    @Test
+    fun `estado híbrido persiste instalação invalidação e isolamento por ambiente`() {
+        val root = kotlin.io.path.createTempDirectory("linuxbr-components").toFile()
+        try {
+            val store = HybridComponentStateStore(filesystemContext(root))
+            val current = requireNotNull(HybridComponentCatalog.find("turnip-current"))
+            store.markInstalled(current.id, "debian-a", current.version)
+            val installed = requireNotNull(store.state(current.id, "debian-a"))
+            assertEquals(ComponentInstallState.INSTALLED, installed.state)
+            assertEquals(current.version, installed.version)
+            assertEquals(ComponentInstallState.AVAILABLE, store.status(current, "debian-b"))
+            store.markInvalid(current.id, "debian-a", current.version)
+            assertEquals(ComponentInstallState.INVALID, store.state(current.id, "debian-a")?.state)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

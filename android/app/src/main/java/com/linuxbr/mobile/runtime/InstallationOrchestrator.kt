@@ -474,7 +474,7 @@ class RuntimeInstallationWorker(
     }
 }
 
-enum class RuntimeMaintenanceAction { GRAPHICS, DESKTOP, COMPATIBILITY, BACKUP, RESTORE }
+enum class RuntimeMaintenanceAction { GRAPHICS, DESKTOP, COMPATIBILITY, BUNDLED_TURNIP, BACKUP, RESTORE }
 
 class RuntimeMaintenanceWorker(
     appContext: Context,
@@ -523,6 +523,22 @@ class RuntimeMaintenanceWorker(
                 publish(RuntimeOperationStage.READY, resultMessage)
                 return Result.success(workDataOf("message" to resultMessage))
             }
+            if (action == RuntimeMaintenanceAction.BUNDLED_TURNIP) {
+                val rootfs = activeRootfs ?: return Result.failure(workDataOf("message" to "Nenhum rootfs ativo para instalar o driver Turnip."))
+                val version = inputData.getString(KEY_SELECTION)
+                    ?: return Result.failure(workDataOf("message" to "Versão Turnip ausente."))
+                publish(RuntimeOperationStage.EXTRACTING_BUNDLE, "Instalando Turnip $version no rootfs ativo.")
+                return when (val installed = BundledDriverManager(applicationContext).installTurnip(rootfs, version) { progress ->
+                    stateStore.save(RuntimeOperationState("maintenance-turnip", rootfs.id, abi, RuntimeOperationStage.EXTRACTING_BUNDLE, progress.message, progress.extractedBytes, progress.totalBytes))
+                }) {
+                    is BundledDriverInstallResult.Success -> {
+                        val message = "${installed.descriptor.title} instalado e marcado para ${rootfs.id}."
+                        publish(RuntimeOperationStage.READY, message)
+                        Result.success(workDataOf("message" to message))
+                    }
+                    is BundledDriverInstallResult.Failure -> Result.failure(workDataOf("message" to installed.message))
+                }
+            }
             val session = LinuxSessionFactory(terminal).createForActiveEnvironment(
                 activeId,
                 rootfsManager.list(),
@@ -552,6 +568,7 @@ class RuntimeMaintenanceWorker(
                     publish(RuntimeOperationStage.PREPARING, "Compilando runtime $runtime; esta etapa pode demorar.")
                     CompatibilityRuntimeManager(terminal, applicationContext).install(session, runtime, abi)
                 }
+                RuntimeMaintenanceAction.BUNDLED_TURNIP -> error("Ação tratada antes da sessão")
                 RuntimeMaintenanceAction.BACKUP, RuntimeMaintenanceAction.RESTORE -> error("Ação tratada antes da sessão")
             }
             publish(RuntimeOperationStage.READY, resultMessage.takeLast(500))
@@ -579,6 +596,9 @@ class RuntimeMaintenanceWorker(
         fun enqueueCompatibility(context: Context, abi: String, runtime: CompatibilityRuntime) =
             enqueue(context, abi, RuntimeMaintenanceAction.COMPATIBILITY, runtime.name)
 
+        fun enqueueBundledTurnip(context: Context, abi: String, version: String) =
+            enqueue(context, abi, RuntimeMaintenanceAction.BUNDLED_TURNIP, version)
+
         fun enqueueBackup(context: Context, abi: String) =
             enqueue(context, abi, RuntimeMaintenanceAction.BACKUP, "active")
 
@@ -589,7 +609,7 @@ class RuntimeMaintenanceWorker(
             val builder = OneTimeWorkRequestBuilder<RuntimeMaintenanceWorker>()
                 .setInputData(workDataOf(KEY_ABI to abi, KEY_ACTION to action.name, KEY_SELECTION to selection))
                 .addTag("linuxbr-runtime-maintenance")
-            if (action !in setOf(RuntimeMaintenanceAction.BACKUP, RuntimeMaintenanceAction.RESTORE)) {
+            if (action !in setOf(RuntimeMaintenanceAction.BACKUP, RuntimeMaintenanceAction.RESTORE, RuntimeMaintenanceAction.BUNDLED_TURNIP)) {
                 builder.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             }
             WorkManager.getInstance(context).enqueueUniqueWork(
