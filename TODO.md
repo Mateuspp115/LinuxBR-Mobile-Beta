@@ -73,4 +73,4 @@
 - [x] Corrigir a proporção da logo com Coil e garantir a abertura em paisagem imersiva
 - [x] Implementar bootstrap híbrido verificável com recursos essenciais empacotados, descompactação segura, progresso persistido e downloads complementares sob demanda
 - [ ] Completar e validar os caminhos de PRoot, rootfs, orquestração, X11, desktop, gráficos, runtimes de compatibilidade, áudio, input e runtime persistente conforme fontes e ativos disponíveis
-- [ ] Publicar nova versão oficial com changelog, relatório de evidências, APK assinado, fontes, ativos e checksums
+- [x] Publicar nova versão oficial com changelog, relatório de evidências, APK assinado, fontes, ativos e checksums
