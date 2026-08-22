@@ -92,5 +92,5 @@
 - [x] Adicionar NOTICE/licença/atribuição verificável do Alpine ao APK e confirmar automaticamente sua presença junto ao rootfs e checksum
 - [ ] Corrigir a execução negada do PRoot em Android 15 e validar a preparação real do ambiente padrão
 - [x] Remover o fundo destoante da logo, preservar transparência e configurar Coil com escala apropriada no splash, cabeçalho e instalador
-- [ ] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção de execução e logo
+- [x] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção de execução e logo
 - [ ] Cobrir em testes o caminho nativo do PRoot e validar no aparelho o bootstrap PRoot + Alpine ARM64 sem Permission denied
