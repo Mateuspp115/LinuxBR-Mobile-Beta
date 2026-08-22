@@ -102,4 +102,4 @@
 - [x] Publicar a release oficial v0.0.11 com APK assinado, debug, fonte, logs, evidência visual e checksums
 - [x] Executar auditoria Cartógrafo do Código da cadeia fonte → pacote → diretório nativo → smoke test → bootstrap → interface
 - [x] Corrigir os caminhos quebrados ou parciais confirmados pela auditoria na execução do PRoot Android 15
-- [ ] Atualizar para a versão 0.1.3, validar build/testes/lint/assinatura e publicar a release oficial com relatório de auditoria
+- [x] Atualizar para a versão 0.1.3, validar build/testes/lint/assinatura e publicar a release oficial com relatório de auditoria
