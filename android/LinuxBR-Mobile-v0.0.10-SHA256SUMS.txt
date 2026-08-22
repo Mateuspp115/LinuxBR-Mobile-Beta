@@ -1,2 +1,2 @@
-e43c287556a12abcdc53e2b67be3ba1aed78f919ac49bb6b825d9905b9c3b4ca  LinuxBR-Mobile-v0.0.10.apk
-75df7cd4ef2c2a61eb8e968b018889f0cba523d3684a96a720a25b6144b1fe91  LinuxBR-Mobile-v0.0.10-debug.apk
+d04456420fa68ddb5c0c9b14482a6b5282e0e16d83589794ff7c96cf11c689e1  LinuxBR-Mobile-v0.0.10.apk
+2d9d9c49900a2b6fcbe767f35eb25e4147b821be8705245c86d7ac1603e2bf3a  LinuxBR-Mobile-v0.0.10-debug.apk
