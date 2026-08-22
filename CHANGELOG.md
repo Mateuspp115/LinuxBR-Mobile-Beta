@@ -4,6 +4,7 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
+| [0.0.11](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.11) | Em preparação | Bloqueio de fallback PRoot noexec, logo com alfa real e diagnóstico de bootstrap exportável |
 | [0.0.10](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.10) | Release oficial | PRoot executável em biblioteca nativa e logo Coil transparente |
 | [0.0.9](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.9) | Release oficial | Correção de abertura Android 15 e Alpine ARM64 padrão incluído |
 | [0.0.8](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.8) | Release oficial | Painel de testes no aparelho e drivers Turnip híbridos por ABI/GPU |
@@ -14,6 +15,24 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 | [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
 | [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
 | [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## [0.0.11] — 22 de agosto de 2026
+
+### Corrigido
+
+- Corrigido o PNG da logo que continha um padrão quadriculado branco e cinza incorporado na própria imagem; o recurso agora possui canal alfa real fora do mascote e o Coil preserva essa transparência sobre o splash escuro.
+- O bootstrap da ABI principal agora bloqueia explicitamente qualquer fallback para `filesDir`. Caso a biblioteca nativa não seja encontrada, ele falha com diagnóstico exportável em vez de tentar executar `filesDir/linuxbr/runtime/proot` e receber `error=13`.
+- O empacotamento JNI passou a usar a modalidade legada para assegurar a extração de `liblinuxbr_proot.so` no diretório nativo executável do aplicativo.
+
+### Adicionado
+
+- A abertura passa a permanecer visível por três segundos enquanto pré-carrega dados não críticos.
+- Falhas recuperáveis do bootstrap registram ABI, etapa, operação, origem e caminho do PRoot no journal persistente. A tela de instalação em build debug exibe uma ação explícita para salvar o relatório; a exportação inclui o último estado do bootstrap e o runtime selecionado.
+
+### Verificado localmente
+
+- Novo teste unitário cobre o bloqueio de fallback em `filesDir` para a ABI principal.
+- A confirmação da execução do PRoot nativo em Android 15 continua dependente de reteste físico após a instalação desta versão.
 
 ## [0.0.10] — 22 de agosto de 2026
 

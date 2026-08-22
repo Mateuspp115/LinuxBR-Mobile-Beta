@@ -13,6 +13,7 @@ import androidx.work.workDataOf
 import com.linuxbr.mobile.data.LinuxCatalog
 import com.linuxbr.mobile.data.LinuxDistribution
 import com.linuxbr.mobile.data.RemoteComponent
+import com.linuxbr.mobile.diagnostics.AppDiagnosticLog
 import com.linuxbr.mobile.download.DownloadManager
 import com.linuxbr.mobile.download.DownloadProgress
 import com.linuxbr.mobile.download.DownloadResult
@@ -350,6 +351,7 @@ class InstallationOrchestrator(
         retryable: Boolean,
         onProgress: (RuntimeOperationState) -> Unit,
     ): RuntimeInstallationResult.Failure {
+        AppDiagnosticLog.warning("RuntimeBootstrap", message, mapOf("operationId" to operationId, "abi" to abi, "distributionId" to (distributionId ?: "none"), "stage" to RuntimeOperationStage.FAILED.name))
         publish(operationId, distributionId, abi, RuntimeOperationStage.FAILED, message, onProgress)
         return RuntimeInstallationResult.Failure(message, retryable)
     }
@@ -376,6 +378,11 @@ class InstallationOrchestrator(
             activeEnvironmentId = activeEnvironmentId ?: environmentStateStore.load()?.id,
         )
         operationStateStore.save(state)
+        if (stage == RuntimeOperationStage.FAILED) {
+            AppDiagnosticLog.warning("RuntimeBootstrap", message, mapOf("operationId" to operationId, "abi" to abi, "stage" to stage.name))
+        } else {
+            AppDiagnosticLog.info("RuntimeBootstrap", message, mapOf("operationId" to operationId, "abi" to abi, "stage" to stage.name))
+        }
         onProgress(state)
     }
 

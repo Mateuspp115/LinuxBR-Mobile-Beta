@@ -94,3 +94,9 @@
 - [x] Remover o fundo destoante da logo, preservar transparência e configurar Coil com escala apropriada no splash, cabeçalho e instalador
 - [x] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção de execução e logo
 - [ ] Cobrir em testes o caminho nativo do PRoot e validar no aparelho o bootstrap PRoot + Alpine ARM64 sem Permission denied
+- [x] Remover do PNG o padrão quadriculado incorporado, preservando somente o canal alfa transparente e validando-o sobre fundo escuro
+- [x] Impedir fallback silencioso para PRoot em filesDir quando a cópia nativa por ABI deve estar disponível e registrar a origem e o caminho selecionados
+- [x] Persistir e permitir exportar também na build debug o diagnóstico completo de falhas do bootstrap e da tentativa de PRoot
+- [ ] Retestar a correção em moto g35 Android 15 e confirmar que PRoot e Alpine não retornam error=13
+- [x] Validar a logo final sobre fundos escuro e claro, comprovando a remoção do quadriculado sem perda de detalhes internos do mascote
+- [ ] Publicar a release oficial v0.0.11 com APK assinado, debug, fonte, logs, evidência visual e checksums

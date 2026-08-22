@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import com.linuxbr.mobile.BuildConfig
+import com.linuxbr.mobile.runtime.ProotRuntimeManager
+import com.linuxbr.mobile.runtime.RuntimeOperationStateStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,8 +31,8 @@ object AppDiagnosticLog {
         }
     }
 
-    fun info(tag: String, message: String) = append("INFO", tag, message)
-    fun warning(tag: String, message: String) = append("WARN", tag, message)
+    fun info(tag: String, message: String, attributes: Map<String, String> = emptyMap()) = append("INFO", tag, message, attributes)
+    fun warning(tag: String, message: String, attributes: Map<String, String> = emptyMap()) = append("WARN", tag, message, attributes)
     fun error(tag: String, throwable: Throwable, attributes: Map<String, String> = emptyMap()) = append(
         "ERROR",
         tag,
@@ -68,6 +70,13 @@ object AppDiagnosticLog {
                 output.appendLine("Falha pendente: ${crash.exceptionClass} em ${crash.timestamp}")
                 output.appendLine("Mensagem: ${crash.message}")
             }
+            RuntimeOperationStateStore(context).load()?.let { operation ->
+                output.appendLine("Bootstrap: ${operation.operationId} • ${operation.stage} • ABI ${operation.abi}")
+                output.appendLine("Bootstrap mensagem: ${operation.message}")
+            }
+            ProotRuntimeManager(context).installed()?.let { runtime ->
+                output.appendLine("PRoot: ${runtime.abi} • ${runtime.binary.absolutePath} • verificado=${runtime.verified}")
+            } ?: output.appendLine("PRoot: não disponível; consultar entradas RuntimeBootstrap/ProotRuntime abaixo.")
             output.appendLine("--- logs ---")
             recent(MAX_ENTRIES).forEach(output::appendLine)
         } ?: return false

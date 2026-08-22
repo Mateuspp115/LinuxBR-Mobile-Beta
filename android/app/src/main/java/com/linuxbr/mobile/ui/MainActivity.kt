@@ -207,7 +207,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         lifecycleScope.launch {
             preloadNonCriticalData()
-            root.postDelayed({ routeStart() }, 1_050L)
+            root.postDelayed({ routeStart() }, 3_000L)
         }
     }
 
@@ -307,6 +307,13 @@ class MainActivity : AppCompatActivity() {
                 RuntimeInstallationWorker.enqueueBundledBootstrap(this, diagnostics.abi)
             }
             if (!health.prootReady && operation?.stage?.name == "FAILED") {
+                if (BuildConfig.DEBUG) {
+                    progress.addView(label("Diagnóstico de depuração ativo: esta falha foi registrada e pode ser exportada abaixo.", 13f, warning).apply { setPadding(0, dp(10), 0, 0) })
+                }
+                addButton(body, "Salvar diagnóstico de instalação", true) {
+                    AppDiagnosticLog.warning("InstallerUi", "Usuário exportou falha de instalação.", mapOf("operation" to operation.operationId, "abi" to operation.abi, "message" to operation.message))
+                    requestDiagnosticExport()
+                }
                 addButton(body, "Tentar preparar recursos essenciais novamente", true) {
                     preferences().edit().putBoolean("bootstrap_started", true).apply()
                     RuntimeInstallationWorker.enqueueBundledBootstrap(this, diagnostics.abi)

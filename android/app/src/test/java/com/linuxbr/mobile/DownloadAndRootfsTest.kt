@@ -712,4 +712,11 @@ class DownloadAndRootfsTest {
         assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.prefersNativeBundledRuntime(emptyArray(), "arm64-v8a"))
         assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.prefersNativeBundledRuntime(null, "arm64-v8a"))
     }
+
+    @Test
+    fun `bootstrap bloqueia fallback em filesDir quando PRoot nativo é obrigatório`() {
+        assertTrue(com.linuxbr.mobile.runtime.ProotRuntimeManager.filesDirFallbackIsForbidden(arrayOf("arm64-v8a", "armeabi-v7a"), "arm64-v8a"))
+        assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.filesDirFallbackIsForbidden(arrayOf("arm64-v8a", "armeabi-v7a"), "armeabi-v7a"))
+        assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.filesDirFallbackIsForbidden(null, "arm64-v8a"))
+    }
 }

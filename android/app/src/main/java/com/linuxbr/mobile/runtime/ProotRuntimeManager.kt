@@ -2,6 +2,7 @@ package com.linuxbr.mobile.runtime
 
 import android.content.Context
 import android.os.Build
+import com.linuxbr.mobile.diagnostics.AppDiagnosticLog
 import com.linuxbr.mobile.download.DownloadProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,14 +46,23 @@ class ProotRuntimeManager(private val context: Context) {
 
         internal fun prefersNativeBundledRuntime(deviceAbis: Array<String>?, requestedAbi: String): Boolean =
             deviceAbis?.firstOrNull() == requestedAbi
+
+        internal fun filesDirFallbackIsForbidden(deviceAbis: Array<String>?, requestedAbi: String): Boolean =
+            prefersNativeBundledRuntime(deviceAbis, requestedAbi)
     }
 
     fun installed(): ProotRuntime? {
         if (!metadataFile.isFile) return null
         val fields = metadataFile.readLines().mapNotNull { it.split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { pair -> pair[0] to pair[1] } }.toMap()
-        val binary = nativeBundledBinary(fields["abi"] ?: return null) ?: File(runtimeDir, "proot")
+        val abi = fields["abi"] ?: return null
+        val nativeBinary = nativeBundledBinary(abi)
+        if (filesDirFallbackIsForbidden(Build.SUPPORTED_ABIS, abi) && nativeBinary == null) {
+            AppDiagnosticLog.warning("ProotRuntime", "PRoot nativo obrigatório não foi encontrado; fallback em filesDir bloqueado.", mapOf("abi" to abi, "nativeLibraryDir" to (context.applicationInfo.nativeLibraryDir ?: "ausente")))
+            return null
+        }
+        val binary = nativeBinary ?: File(runtimeDir, "proot")
         if (!binary.isFile || !binary.canExecute()) return null
-        return ProotRuntime(binary, fields["abi"] ?: "unknown", fields["sha256"] ?: "", fields["verified"] == "true")
+        return ProotRuntime(binary, abi, fields["sha256"] ?: "", fields["verified"] == "true")
     }
 
     suspend fun install(
@@ -130,23 +140,38 @@ class ProotRuntimeManager(private val context: Context) {
 
     /** Android 15 pode montar filesDir como noexec; o bundle acompanha o PRoot como biblioteca nativa executável. */
     private fun nativeBundledBinary(abi: String): File? {
-        val deviceAbi = runCatching { Build.SUPPORTED_ABIS?.firstOrNull() }.getOrNull() ?: return null
-        if (!prefersNativeBundledRuntime(arrayOf(deviceAbi), abi)) return null
+        if (!prefersNativeBundledRuntime(Build.SUPPORTED_ABIS, abi)) return null
         val libraryDirectory = runCatching { context.applicationInfo.nativeLibraryDir }.getOrNull() ?: return null
         return File(libraryDirectory, "liblinuxbr_proot.so").takeIf(File::isFile)
     }
 
     private fun bundledNativeRuntime(abi: String, expectedHash: String): ProotInstallResult? {
-        val binary = nativeBundledBinary(abi) ?: return null
+        if (!prefersNativeBundledRuntime(Build.SUPPORTED_ABIS, abi)) return null
+        val libraryDirectory = runCatching { context.applicationInfo.nativeLibraryDir }.getOrNull()
+        val binary = nativeBundledBinary(abi) ?: run {
+            val message = "PRoot nativo obrigatório para $abi não foi encontrado em ${libraryDirectory ?: "nativeLibraryDir indisponível"}; o LinuxBR bloqueou o fallback em filesDir para evitar error=13."
+            AppDiagnosticLog.warning("ProotRuntime", message, mapOf("abi" to abi, "nativeLibraryDir" to (libraryDirectory ?: "ausente")))
+            return ProotInstallResult.Failure(message)
+        }
         val actualHash = sha256(binary)
-        if (!actualHash.equals(expectedHash, true)) return ProotInstallResult.Failure("O PRoot nativo incluído não confere com o hash confiável para $abi.")
+        if (!actualHash.equals(expectedHash, true)) {
+            val message = "O PRoot nativo incluído não confere com o hash confiável para $abi."
+            AppDiagnosticLog.warning("ProotRuntime", message, mapOf("abi" to abi, "path" to binary.absolutePath, "actualSha256" to actualHash))
+            return ProotInstallResult.Failure(message)
+        }
         val smoke = runCatching {
             val process = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start()
             process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
         }.getOrDefault(false)
         metadataFile.writeText("abi=$abi\nsha256=$actualHash\nverified=$smoke\nsource=bundled-native-library\n")
-        return if (smoke) ProotInstallResult.Success(ProotRuntime(binary, abi, actualHash, true))
-        else ProotInstallResult.Failure("O PRoot nativo incluído não passou no smoke test para $abi.")
+        return if (smoke) {
+            AppDiagnosticLog.info("ProotRuntime", "PRoot nativo validado.", mapOf("abi" to abi, "path" to binary.absolutePath, "source" to "bundled-native-library"))
+            ProotInstallResult.Success(ProotRuntime(binary, abi, actualHash, true))
+        } else {
+            val message = "O PRoot nativo incluído não passou no smoke test para $abi."
+            AppDiagnosticLog.warning("ProotRuntime", message, mapOf("abi" to abi, "path" to binary.absolutePath, "source" to "bundled-native-library"))
+            ProotInstallResult.Failure(message)
+        }
     }
 
     private fun openSecureConnection(initial: URI): HttpURLConnection {
