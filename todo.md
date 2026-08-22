@@ -99,4 +99,4 @@
 - [x] Persistir e permitir exportar também na build debug o diagnóstico completo de falhas do bootstrap e da tentativa de PRoot
 - [ ] Retestar a correção em moto g35 Android 15 e confirmar que PRoot e Alpine não retornam error=13
 - [x] Validar a logo final sobre fundos escuro e claro, comprovando a remoção do quadriculado sem perda de detalhes internos do mascote
-- [ ] Publicar a release oficial v0.0.11 com APK assinado, debug, fonte, logs, evidência visual e checksums
+- [x] Publicar a release oficial v0.0.11 com APK assinado, debug, fonte, logs, evidência visual e checksums
