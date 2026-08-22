@@ -4,7 +4,8 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
-| [0.0.11](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.11) | Em preparação | Bloqueio de fallback PRoot noexec, logo com alfa real e diagnóstico de bootstrap exportável |
+| [0.1.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.1.3) | Em preparação | Auditoria Cartógrafo, estado de bootstrap confiável e smoke test PRoot diagnosticável |
+| [0.0.11](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.11) | Release oficial | Bloqueio de fallback PRoot noexec, logo com alfa real e diagnóstico de bootstrap exportável |
 | [0.0.10](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.10) | Release oficial | PRoot executável em biblioteca nativa e logo Coil transparente |
 | [0.0.9](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.9) | Release oficial | Correção de abertura Android 15 e Alpine ARM64 padrão incluído |
 | [0.0.8](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.8) | Release oficial | Painel de testes no aparelho e drivers Turnip híbridos por ABI/GPU |
@@ -15,6 +16,19 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 | [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
 | [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
 | [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## [0.1.3] — 22 de agosto de 2026
+
+### Corrigido
+
+- A auditoria Cartógrafo confirmou que o bootstrap podia publicar `READY` mesmo com uma saúde incompleta. A v0.1.3 agora transforma essa condição em falha persistida e mantém o hub bloqueado.
+- O worker de instalação passou a capturar exceções não tratadas, salvar `RuntimeOperationState.FAILED` e registrar o stack trace no journal exportável.
+- O smoke test de PRoot nativo passou a registrar caminho, ABI, diretório nativo, permissões, tamanho, término, código de saída, saída limitada e exceção, eliminando o diagnóstico genérico em uma nova falha física.
+
+### Verificado localmente
+
+- A cadeia `tela → WorkManager → orquestrador → bundle → PRoot → rootfs → estado → tela` foi auditada em `CARTOGRAFO_BOOTSTRAP_AUDIT_v0.1.3.md`.
+- A execução real do ELF continua dependente do reteste físico Android 15; essa versão não declara sucesso sem o relatório do aparelho.
 
 ## [0.0.11] — 22 de agosto de 2026
 

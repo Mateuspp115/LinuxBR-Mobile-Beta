@@ -100,3 +100,6 @@
 - [ ] Retestar a correção em moto g35 Android 15 e confirmar que PRoot e Alpine não retornam error=13
 - [x] Validar a logo final sobre fundos escuro e claro, comprovando a remoção do quadriculado sem perda de detalhes internos do mascote
 - [x] Publicar a release oficial v0.0.11 com APK assinado, debug, fonte, logs, evidência visual e checksums
+- [x] Executar auditoria Cartógrafo do Código da cadeia fonte → pacote → diretório nativo → smoke test → bootstrap → interface
+- [x] Corrigir os caminhos quebrados ou parciais confirmados pela auditoria na execução do PRoot Android 15
+- [ ] Atualizar para a versão 0.1.3, validar build/testes/lint/assinatura e publicar a release oficial com relatório de auditoria

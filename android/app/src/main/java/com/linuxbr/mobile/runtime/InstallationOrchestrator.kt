@@ -181,6 +181,9 @@ class InstallationOrchestrator(
                     rootfs.id,
                     sharedStorageBridge.sourceDirectory(),
                 )
+                if (!health.ready) {
+                    return fail(operationId, rootfs.id, abi, health.diagnosis, false, onProgress)
+                }
                 publish(operationId, rootfs.id, abi, RuntimeOperationStage.READY, "PRoot e Alpine ARM64 incluídos foram preparados.", onProgress)
                 RuntimeInstallationResult.Success(rootfs, health)
             }
@@ -401,33 +404,41 @@ class RuntimeInstallationWorker(
             return Result.failure(workDataOf("message" to message))
         }
         val abi = inputData.getString(KEY_ABI) ?: return fail("unknown", "ABI ausente.")
-        val distributionId = inputData.getString(KEY_DISTRIBUTION_ID)
-        val archivePath = inputData.getString(KEY_ARCHIVE_PATH)
-        val importedUrl = inputData.getString(KEY_IMPORTED_URL)
-        val targetId = inputData.getString(KEY_TARGET_ID)
-        val bundledBootstrap = inputData.getBoolean(KEY_BUNDLED_BOOTSTRAP, false)
-        val orchestrator = InstallationOrchestrator(
-            ProotRuntimeManager(applicationContext),
-            DownloadManager(applicationContext),
-            RootfsManager(applicationContext),
-            LinuxEnvironmentStateStore(applicationContext),
-            SharedStorageBridge(applicationContext),
-            stateStore,
-        )
-        val result = when {
-            bundledBootstrap -> orchestrator.prepareBundledBootstrap(abi, ::reportProgress)
-            archivePath != null && targetId != null -> orchestrator.installImportedArchive(abi, targetId, File(archivePath), ::reportProgress)
-            importedUrl != null && targetId != null -> orchestrator.downloadAndInstallImportedUrl(abi, targetId, importedUrl, ::reportProgress)
-            distributionId == null -> orchestrator.installProot(abi, onProgress = ::reportProgress)
-            else -> {
-                val distribution = LinuxCatalog.distributions.firstOrNull { it.id == distributionId }
-                    ?: return fail(abi, "Distribuição desconhecida.")
-                orchestrator.installDistribution(abi, distribution, ::reportProgress)
+        return try {
+            val distributionId = inputData.getString(KEY_DISTRIBUTION_ID)
+            val archivePath = inputData.getString(KEY_ARCHIVE_PATH)
+            val importedUrl = inputData.getString(KEY_IMPORTED_URL)
+            val targetId = inputData.getString(KEY_TARGET_ID)
+            val bundledBootstrap = inputData.getBoolean(KEY_BUNDLED_BOOTSTRAP, false)
+            AppDiagnosticLog.info("RuntimeWorker", "Iniciando worker de instalação.", mapOf("abi" to abi, "bundledBootstrap" to bundledBootstrap.toString(), "attempt" to runAttemptCount.toString()))
+            val orchestrator = InstallationOrchestrator(
+                ProotRuntimeManager(applicationContext),
+                DownloadManager(applicationContext),
+                RootfsManager(applicationContext),
+                LinuxEnvironmentStateStore(applicationContext),
+                SharedStorageBridge(applicationContext),
+                stateStore,
+            )
+            val result = when {
+                bundledBootstrap -> orchestrator.prepareBundledBootstrap(abi, ::reportProgress)
+                archivePath != null && targetId != null -> orchestrator.installImportedArchive(abi, targetId, File(archivePath), ::reportProgress)
+                importedUrl != null && targetId != null -> orchestrator.downloadAndInstallImportedUrl(abi, targetId, importedUrl, ::reportProgress)
+                distributionId == null -> orchestrator.installProot(abi, onProgress = ::reportProgress)
+                else -> {
+                    val distribution = LinuxCatalog.distributions.firstOrNull { it.id == distributionId }
+                        ?: return fail(abi, "Distribuição desconhecida.")
+                    orchestrator.installDistribution(abi, distribution, ::reportProgress)
+                }
             }
-        }
-        return when (result) {
-            is RuntimeInstallationResult.Success -> Result.success(workDataOf("message" to result.health.diagnosis, "environmentId" to result.rootfs?.id))
-            is RuntimeInstallationResult.Failure -> if (result.retryable && RuntimeOperationRetryPolicy.shouldRetry(result.message, runAttemptCount, 2)) Result.retry() else Result.failure(workDataOf("message" to result.message))
+            when (result) {
+                is RuntimeInstallationResult.Success -> Result.success(workDataOf("message" to result.health.diagnosis, "environmentId" to result.rootfs?.id))
+                is RuntimeInstallationResult.Failure -> if (result.retryable && RuntimeOperationRetryPolicy.shouldRetry(result.message, runAttemptCount, 2)) Result.retry() else Result.failure(workDataOf("message" to result.message))
+            }
+        } catch (error: Throwable) {
+            val message = error.message ?: "Falha não tratada no worker de instalação."
+            AppDiagnosticLog.error("RuntimeWorker", error, mapOf("abi" to abi, "attempt" to runAttemptCount.toString(), "bundledBootstrap" to inputData.getBoolean(KEY_BUNDLED_BOOTSTRAP, false).toString()))
+            stateStore.save(RuntimeOperationState("runtime-install", null, abi, RuntimeOperationStage.FAILED, message))
+            Result.failure(workDataOf("message" to message))
         }
     }
 

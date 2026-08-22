@@ -719,4 +719,17 @@ class DownloadAndRootfsTest {
         assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.filesDirFallbackIsForbidden(arrayOf("arm64-v8a", "armeabi-v7a"), "armeabi-v7a"))
         assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.filesDirFallbackIsForbidden(null, "arm64-v8a"))
     }
+
+    @Test
+    fun `bootstrap incluído só pode sinalizar pronto quando a saúde do runtime estiver completa`() {
+        val incomplete = com.linuxbr.mobile.runtime.RuntimeHealth(
+            prootReady = true,
+            rootfsReady = true,
+            activeEnvironmentReady = true,
+            sharedStorageReady = false,
+            diagnosis = "Armazenamento compartilhado indisponível.",
+        )
+        assertFalse(incomplete.ready)
+        assertTrue(com.linuxbr.mobile.runtime.RuntimeBootstrapGate.canOpenHub(incomplete, defaultDriverReady = true).not())
+    }
 }

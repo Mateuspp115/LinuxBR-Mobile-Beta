@@ -15,6 +15,14 @@ import java.util.concurrent.TimeUnit
 
 data class ProotRuntime(val binary: File, val abi: String, val sha256: String, val verified: Boolean)
 
+private data class ProotSmokeTest(
+    val passed: Boolean,
+    val completed: Boolean,
+    val exitCode: Int?,
+    val output: String,
+    val exception: String?,
+)
+
 sealed interface ProotInstallResult {
     data class Success(val runtime: ProotRuntime) : ProotInstallResult
     data class Failure(val message: String) : ProotInstallResult
@@ -159,19 +167,39 @@ class ProotRuntimeManager(private val context: Context) {
             AppDiagnosticLog.warning("ProotRuntime", message, mapOf("abi" to abi, "path" to binary.absolutePath, "actualSha256" to actualHash))
             return ProotInstallResult.Failure(message)
         }
-        val smoke = runCatching {
-            val process = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start()
-            process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
-        }.getOrDefault(false)
-        metadataFile.writeText("abi=$abi\nsha256=$actualHash\nverified=$smoke\nsource=bundled-native-library\n")
-        return if (smoke) {
-            AppDiagnosticLog.info("ProotRuntime", "PRoot nativo validado.", mapOf("abi" to abi, "path" to binary.absolutePath, "source" to "bundled-native-library"))
+        val smoke = smokeTest(binary)
+        metadataFile.writeText("abi=$abi\nsha256=$actualHash\nverified=${smoke.passed}\nsource=bundled-native-library\n")
+        val attributes = mapOf(
+            "abi" to abi,
+            "path" to binary.absolutePath,
+            "source" to "bundled-native-library",
+            "nativeLibraryDir" to (libraryDirectory ?: "ausente"),
+            "canExecute" to binary.canExecute().toString(),
+            "size" to binary.length().toString(),
+            "smokeCompleted" to smoke.completed.toString(),
+            "smokeExitCode" to (smoke.exitCode?.toString() ?: "none"),
+            "smokeOutput" to smoke.output,
+            "smokeException" to (smoke.exception ?: "none"),
+        )
+        return if (smoke.passed) {
+            AppDiagnosticLog.info("ProotRuntime", "PRoot nativo validado.", attributes)
             ProotInstallResult.Success(ProotRuntime(binary, abi, actualHash, true))
         } else {
             val message = "O PRoot nativo incluído não passou no smoke test para $abi."
-            AppDiagnosticLog.warning("ProotRuntime", message, mapOf("abi" to abi, "path" to binary.absolutePath, "source" to "bundled-native-library"))
+            AppDiagnosticLog.warning("ProotRuntime", message, attributes)
             ProotInstallResult.Failure(message)
         }
+    }
+
+    private fun smokeTest(binary: File): ProotSmokeTest = runCatching {
+        val process = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start()
+        val completed = process.waitFor(4, TimeUnit.SECONDS)
+        val output = process.inputStream.bufferedReader().use { it.readText().take(512) }
+        val exitCode = if (completed) process.exitValue() else null
+        if (!completed) process.destroyForcibly()
+        ProotSmokeTest(completed && exitCode == 0, completed, exitCode, output, null)
+    }.getOrElse { error ->
+        ProotSmokeTest(false, false, null, "", "${error.javaClass.simpleName}: ${error.message ?: "sem mensagem"}")
     }
 
     private fun openSecureConnection(initial: URI): HttpURLConnection {
