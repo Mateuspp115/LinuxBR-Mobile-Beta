@@ -64,3 +64,7 @@
 - [x] Executar lint em configuração de memória estável e corrigir todos os achados confirmados
 - [x] Revalidar PRoot, rootfs, armazenamento e perfil gráfico antes de liberar o hub após reinício ou estado persistido antigo
 - [x] Criar, versionar e publicar CHANGELOG.md com o histórico de todas as versões e anexá-lo à release oficial atual
+- [x] Criar e validar habilidade reutilizável de design de UI/UX e frontend a partir do material fornecido
+- [x] Auditar a interface Android existente e documentar a arquitetura de informação, componentes, estados e responsividade da próxima versão
+- [x] Reestruturar os layouts Android com tokens visuais, componentes reutilizáveis, estados de carregamento/erro/vazio e superfícies preparadas para funções futuras
+- [x] Atualizar versão, testes, changelog, APK assinado e release oficial com fontes, ativos e checksums

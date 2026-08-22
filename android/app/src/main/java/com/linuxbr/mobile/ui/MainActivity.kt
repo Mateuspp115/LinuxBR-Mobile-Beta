@@ -19,6 +19,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -34,6 +35,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.linuxbr.mobile.R
+import com.linuxbr.mobile.BuildConfig
 import com.linuxbr.mobile.data.HubApplication
 import com.linuxbr.mobile.data.HubCatalog
 import com.linuxbr.mobile.data.HubCompatibility
@@ -87,14 +89,15 @@ class MainActivity : AppCompatActivity() {
         uri?.let(::handleImportedRootfs)
     }
 
-    private val background = Color.rgb(12, 18, 24)
-    private val surface = Color.rgb(24, 34, 44)
-    private val surfaceHigh = Color.rgb(42, 57, 70)
-    private val text = Color.rgb(242, 246, 252)
-    private val muted = Color.rgb(170, 184, 198)
-    private val accent = Color.rgb(80, 102, 244)
-    private val success = Color.rgb(114, 224, 158)
-    private val warning = Color.rgb(247, 194, 100)
+    private val background = LinuxbrUiTokens.background
+    private val surface = LinuxbrUiTokens.surface
+    private val surfaceHigh = LinuxbrUiTokens.surfaceHigh
+    private val text = LinuxbrUiTokens.textPrimary
+    private val muted = LinuxbrUiTokens.textSecondary
+    private val accent = LinuxbrUiTokens.actionPrimary
+    private val success = LinuxbrUiTokens.statusSuccess
+    private val warning = LinuxbrUiTokens.statusWarning
+    private val error = LinuxbrUiTokens.statusError
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,15 +145,14 @@ class MainActivity : AppCompatActivity() {
         val root = FrameLayout(this).apply { setBackgroundColor(splashBackground) }
         val starColor = Color.rgb(83, 117, 255)
         listOf(0.08f to 0.16f, 0.22f to 0.73f, 0.72f to 0.18f, 0.86f to 0.68f, 0.58f to 0.82f, 0.39f to 0.28f).forEachIndexed { index, (x, y) ->
-            root.addView(TextView(this).apply {
-                text = if (index % 2 == 0) "✦" else "·"
-                textSize = if (index % 2 == 0) 20f else 30f
-                setTextColor(starColor)
+            val size = if (index % 2 == 0) dp(7) else dp(4)
+            root.addView(View(this).apply {
+                background = rounded(starColor, 99)
                 alpha = 0.35f
                 animate().alpha(0.95f).setDuration(650L + index * 110L).setStartDelay(index * 85L).withEndAction {
                     animate().alpha(0.28f).setDuration(750L).start()
                 }.start()
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            }, FrameLayout.LayoutParams(size, size).apply {
                 gravity = Gravity.TOP or Gravity.START
                 leftMargin = (resources.displayMetrics.widthPixels * x).toInt()
                 topMargin = (resources.displayMetrics.heightPixels * y).toInt()
@@ -203,19 +205,22 @@ class MainActivity : AppCompatActivity() {
             val driverReady = preferences().getBoolean("default_driver_ready", false) ||
                 (operation?.operationId == "maintenance-graphics" && operation.stage.name == "READY")
             if (driverReady) preferences().edit().putBoolean("default_driver_ready", true).apply()
-            introCard(body, "Preparando o LinuxBR", "O hub será liberado somente após o runtime PRoot, um rootfs Linux e o perfil gráfico padrão serem preparados. Componentes opcionais ficam disponíveis depois, sob demanda.", accent)
+            val setup = SetupSurfaceStateMapper.resolve(health, driverReady, operation)
+            introCard(body, setup.title, setup.detail, setupColor(setup.state))
             val progress = card(body)
-            progress.addView(label(if (health.ready && driverReady) "✓ Arquivos do sistema prontos" else "○ Instalando arquivos do sistema", 18f, if (health.ready && driverReady) success else warning))
+            progress.addView(statusChip(setup.title, setupColor(setup.state)))
             progress.addView(label("1. PRoot: ${if (health.prootReady) "pronto" else "pendente"}\n2. Rootfs Linux: ${if (health.rootfsReady) "pronto" else "pendente"}\n3. Perfil gráfico: ${if (driverReady) "pronto" else "pendente"}", 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
-                isIndeterminate = operation?.totalBytes ?: -1L <= 0L
-                this.progress = ((operation?.progressFraction ?: 0f) * 100).toInt()
+                isIndeterminate = setup.indeterminate
+                this.progress = (setup.progressFraction * 100).toInt()
             }
             progress.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply { setMargins(0, dp(12), 0, 0) })
-            operation?.let { state ->
-                val percentage = if (state.totalBytes > 0L) " • ${(state.progressFraction * 100).toInt()}% de ${formatSize(state.totalBytes)}" else ""
-                progress.addView(label("${state.stage}: ${state.message}$percentage", 13f, muted).apply { setPadding(0, dp(10), 0, 0) })
+            if (operation != null) {
+                val percentage = if (operation.totalBytes > 0L) " • ${(operation.progressFraction * 100).toInt()}% de ${formatSize(operation.totalBytes)}" else ""
+                progress.addView(label("${operation.stage}: ${operation.message}$percentage", 13f, muted).apply { setPadding(0, dp(10), 0, 0) })
+            } else if (!setup.state.equals(SetupSurfaceState.READY)) {
+                skeletonRow(progress)
             }
             if (!health.prootReady && !preferences().getBoolean("bootstrap_started", false)) {
                 preferences().edit().putBoolean("bootstrap_started", true).apply()
@@ -265,6 +270,7 @@ class MainActivity : AppCompatActivity() {
             val compatibility = currentCompatibility()
             val health = RuntimeHealthEngine.assess(prootManager.installed(), activeRootfs(), activeEnvironmentId, storageBridge.sourceDirectory())
             introCard(body, if (health.ready) "Ambiente pronto" else "Configuração pendente", health.diagnosis, if (health.ready) success else warning)
+            statusStrip(body, "Ambiente ativo", activeRootfs()?.id ?: "Nenhum rootfs selecionado", if (health.ready) success else warning)
             section(body, "Lojas conectadas")
             val stores = card(body)
             stores.addView(label("Repositórios Linux", 16f, accent))
@@ -286,7 +292,7 @@ class MainActivity : AppCompatActivity() {
             activeRootfs()?.let { environment ->
                 introCard(body, "Ambiente ativo", "${environment.id} • ${environment.architecture}", success)
                 addButton(body, "Abrir terminal Linux", true) { showTerminal() }
-            } ?: introCard(body, "Nenhum ambiente ativo", "Escolha uma distribuição abaixo ou importe um rootfs compatível.", warning)
+            } ?: emptyState(body, "Nenhum ambiente ativo", "Escolha uma distribuição abaixo ou importe um rootfs compatível para preparar uma sessão Linux.", "Ir para instalação") { showSystemInstaller() }
             section(body, "Distribuições")
             LinuxCatalog.distributions.filter { it.architecture == diagnostics.abi }.forEach { distro ->
                 val box = card(body)
@@ -302,7 +308,7 @@ class MainActivity : AppCompatActivity() {
             }
             section(body, "Ambientes instalados")
             val installed = rootfsManager.list()
-            if (installed.isEmpty()) label("Nenhum rootfs instalado.", 14f, muted).also { body.addView(it) }
+            if (installed.isEmpty()) emptyState(body, "Sem ambientes instalados", "Quando uma distribuição terminar a instalação, ela ficará disponível nesta área.")
             installed.forEach { environment ->
                 addButton(body, if (environment.id == activeEnvironmentId) "${environment.id} (ativo)" else "Usar ${environment.id}") {
                     activateEnvironment(environment.id)
@@ -334,6 +340,8 @@ class MainActivity : AppCompatActivity() {
             val sources = HubCatalog.versionedComponents.filter { compatibility.supports(it) }
             if (sources.isEmpty()) introCard(body, "Nenhum componente compatível", "Não há driver ou runtime listado para a ABI e GPU detectadas.", warning)
             sources.forEach { source -> versionedSourceCard(body, source) }
+            section(body, "Operações do ambiente")
+            FutureSurfaceCatalog.environmentOperations.forEach { futureSurfaceCard(body, it) }
             addButton(body, "Arquivos do sistema") { showSystemInstaller() }
         }
     }
@@ -343,13 +351,14 @@ class MainActivity : AppCompatActivity() {
         renderShell(source.title, Destination.SETTINGS) { target ->
             body = target
             introCard(body, "Consultando versões", "Buscando releases oficiais em ${source.repositoryUrl}.", accent)
+            repeat(2) { skeletonCard(body) }
         }
         lifecycleScope.launch {
             val versions = releases.releaseVersions(source.repositoryUrl)
             runOnUiThread {
                 body.removeAllViews()
                 if (versions.isEmpty()) {
-                    introCard(body, "Nenhuma release compatível", "O repositório não publicou ativos estáveis compatíveis para este componente. Nenhuma compilação local será iniciada.", warning)
+                    emptyState(body, "Nenhuma release compatível", "O repositório não publicou ativos estáveis compatíveis para este componente. Nenhuma compilação local será iniciada.")
                     return@runOnUiThread
                 }
                 introCard(body, "Versões disponíveis", "Escolha um ativo. O download permanece no aplicativo e é salvo em armazenamento privado.", accent)
@@ -357,7 +366,7 @@ class MainActivity : AppCompatActivity() {
                     val asset = releases.chooseForCatalog(release.assets, diagnostics.abi, source.assetMarkers)
                     if (asset != null) versionCard(body, source, release.title.ifBlank { release.tag }, release.publishedAt, asset)
                 }
-                if (body.childCount == 1) introCard(body, "Sem ativo compatível", "Foram encontradas releases, mas nenhum arquivo corresponde à ABI ou aos tipos aceitos para este componente.", warning)
+                if (body.childCount == 1) emptyState(body, "Sem ativo compatível", "Foram encontradas releases, mas nenhum arquivo corresponde à ABI ou aos tipos aceitos para este componente.")
             }
         }
     }
@@ -366,6 +375,7 @@ class MainActivity : AppCompatActivity() {
         val box = card(parent)
         box.addView(label(application.title, 18f, text))
         box.addView(label(application.subtitle, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(statusChip(if (application.id == "terminal") "Acesso direto" else "Instalação sob demanda", accent).apply { setPadding(0, dp(10), 0, 0) })
         addButton(box, if (application.id == "terminal") "Abrir" else "Instalar no Linux", application.id == "terminal") {
             if (application.id == "terminal") showTerminal() else application.packageName?.let { installLinuxPackage(application, it) }
         }
@@ -375,13 +385,15 @@ class MainActivity : AppCompatActivity() {
         val box = card(parent)
         box.addView(label(source.title, 17f, accent))
         box.addView(label(source.description, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(statusChip("Disponível sob demanda", muted).apply { setPadding(0, dp(10), 0, 0) })
         addButton(box, "Ver versões disponíveis") { showVersionCatalog(source) }
     }
 
     private fun versionCard(parent: LinearLayout, source: VersionedComponentSource, release: String, publishedAt: String, asset: ReleaseAsset) {
         val box = card(parent)
-        box.addView(label(release, 17f, accent))
+        box.addView(label(release, 17f, text))
         box.addView(label(getString(R.string.download_asset_details, asset.name, formatSize(asset.sizeBytes), publishedAt.take(10)), 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(statusChip("Download externo", accent).apply { setPadding(0, dp(10), 0, 0) })
         addButton(box, "Baixar esta versão", true) { downloadAsset(source, release, asset) }
     }
 
@@ -501,7 +513,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderShell(title: String, destination: Destination, block: (LinearLayout) -> Unit) {
         val drawer = DrawerLayout(this).apply { setBackgroundColor(this@MainActivity.background); setScrimColor(Color.argb(190, 0, 0, 0)) }
-        val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(14)); setBackgroundColor(this@MainActivity.background) }
+        val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(LinuxbrUiTokens.spaceLg), dp(LinuxbrUiTokens.spaceMd), dp(LinuxbrUiTokens.spaceLg), dp(LinuxbrUiTokens.spaceMd)); setBackgroundColor(this@MainActivity.background) }
         main.addView(header(title) { drawer.openDrawer(GravityCompat.START) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(24)) }
@@ -519,17 +531,22 @@ class MainActivity : AppCompatActivity() {
         setBackgroundColor(surface)
         addView(logoView(dp(88)), LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         addView(label("LinuxBR Mobile", 20f, text).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(10), 0, dp(20)) })
-        navigationButton(this, "Hub de aplicativos", active == Destination.HUB) { drawer.closeDrawer(GravityCompat.START); showHub() }
-        navigationButton(this, "Linux", active == Destination.LINUX) { drawer.closeDrawer(GravityCompat.START); showLinux() }
-        navigationButton(this, "Configurações", active == Destination.SETTINGS) { drawer.closeDrawer(GravityCompat.START); showSettings() }
-        navigationButton(this, "Instalar sistema", active == Destination.INSTALL) { drawer.closeDrawer(GravityCompat.START); showSystemInstaller() }
+        navigationButton(this, R.drawable.ic_hub_24, "Hub de aplicativos", active == Destination.HUB) { drawer.closeDrawer(GravityCompat.START); showHub() }
+        navigationButton(this, R.drawable.ic_terminal_24, "Linux", active == Destination.LINUX) { drawer.closeDrawer(GravityCompat.START); showLinux() }
+        navigationButton(this, R.drawable.ic_settings_24, "Configurações", active == Destination.SETTINGS) { drawer.closeDrawer(GravityCompat.START); showSettings() }
+        navigationButton(this, R.drawable.ic_install_24, "Instalar sistema", active == Destination.INSTALL) { drawer.closeDrawer(GravityCompat.START); showSystemInstaller() }
         addView(View(this@MainActivity), LinearLayout.LayoutParams(1, 0, 1f))
-        addView(label("v0.0.3 • ${diagnostics.abi}", 12f, muted))
+        addView(label("v${BuildConfig.VERSION_NAME} • ${diagnostics.abi}", 12f, muted))
     }
 
     private fun header(title: String, onMenu: (() -> Unit)?): LinearLayout = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        if (onMenu != null) addView(Button(this@MainActivity).apply { text = "☰"; textSize = 25f; isAllCaps = false; setTextColor(this@MainActivity.text); setBackgroundColor(Color.TRANSPARENT); setOnClickListener { onMenu() } }, LinearLayout.LayoutParams(dp(54), dp(58)))
+        if (onMenu != null) addView(ImageButton(this@MainActivity).apply {
+            setImageResource(R.drawable.ic_menu_24)
+            contentDescription = "Abrir navegação"
+            background = rounded(surfaceHigh, LinuxbrUiTokens.radiusSm)
+            setOnClickListener { onMenu() }
+        }, LinearLayout.LayoutParams(dp(LinuxbrUiTokens.touchTarget), dp(LinuxbrUiTokens.touchTarget)).apply { setMargins(0, 0, dp(LinuxbrUiTokens.spaceSm), 0) })
         addView(logoView(dp(54)), LinearLayout.LayoutParams(dp(54), dp(54)))
         addView(label(title, 24f, text).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
@@ -542,16 +559,19 @@ class MainActivity : AppCompatActivity() {
         setPadding(0, 0, 0, 0)
     }
 
-    private fun navigationButton(parent: LinearLayout, title: String, selected: Boolean, onClick: () -> Unit) {
+    private fun navigationButton(parent: LinearLayout, icon: Int, title: String, selected: Boolean, onClick: () -> Unit) {
         parent.addView(Button(this).apply {
             text = title
             textSize = 15f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             isAllCaps = false
             setTextColor(if (selected) this@MainActivity.background else this@MainActivity.text)
-            background = rounded(if (selected) accent else surfaceHigh, 12)
+            setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawablePadding = dp(LinuxbrUiTokens.spaceSm)
+            contentDescription = "Ir para $title"
+            background = rounded(if (selected) accent else surfaceHigh, LinuxbrUiTokens.radiusSm)
             setOnClickListener { onClick() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, 0, 0, dp(9)) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(LinuxbrUiTokens.touchTarget)).apply { setMargins(0, 0, 0, dp(9)) })
     }
 
     private fun introCard(parent: LinearLayout, title: String, message: String, titleColor: Int) {
@@ -562,9 +582,68 @@ class MainActivity : AppCompatActivity() {
 
     private fun card(parent: LinearLayout): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = rounded(surface, 16)
+        setPadding(dp(LinuxbrUiTokens.spaceLg), dp(14), dp(LinuxbrUiTokens.spaceLg), dp(14))
+        background = rounded(surface, LinuxbrUiTokens.radiusLg)
         parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(12)) })
+    }
+
+    private fun statusStrip(parent: LinearLayout, title: String, value: String, color: Int) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(LinuxbrUiTokens.spaceMd), dp(LinuxbrUiTokens.spaceSm), dp(LinuxbrUiTokens.spaceMd), dp(LinuxbrUiTokens.spaceSm))
+            background = rounded(LinuxbrUiTokens.surfaceMuted, LinuxbrUiTokens.radiusMd)
+            addView(statusChip(title, color))
+            addView(label(value, 13f, muted).apply { setPadding(dp(LinuxbrUiTokens.spaceSm), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        parent.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(LinuxbrUiTokens.spaceMd)) })
+    }
+
+    private fun statusChip(value: String, color: Int): TextView = label(value, 12f, color).apply {
+        typeface = Typeface.DEFAULT_BOLD
+        contentDescription = value
+    }
+
+    private fun emptyState(parent: LinearLayout, title: String, message: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
+        val box = card(parent)
+        box.addView(label(title, 18f, warning).apply { typeface = Typeface.DEFAULT_BOLD })
+        box.addView(label(message, 14f, muted).apply { setPadding(0, dp(LinuxbrUiTokens.spaceSm), 0, 0) })
+        if (actionLabel != null && action != null) addButton(box, actionLabel, false, action)
+    }
+
+    private fun futureSurfaceCard(parent: LinearLayout, item: FutureSurface) {
+        val box = card(parent)
+        box.addView(label(item.title, 16f, text))
+        box.addView(label(item.description, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        box.addView(statusChip("Disponibilidade futura", muted).apply { setPadding(0, dp(LinuxbrUiTokens.spaceSm), 0, 0) })
+    }
+
+    private fun skeletonCard(parent: LinearLayout) {
+        val box = card(parent)
+        skeletonBlock(box, 0.56f, dp(16))
+        skeletonBlock(box, 0.9f, dp(11), dp(LinuxbrUiTokens.spaceSm))
+        skeletonBlock(box, 0.42f, dp(11), dp(6))
+    }
+
+    private fun skeletonRow(parent: LinearLayout) {
+        skeletonBlock(parent, 0.68f, dp(10), dp(LinuxbrUiTokens.spaceMd))
+    }
+
+    private fun skeletonBlock(parent: LinearLayout, widthFraction: Float, height: Int, topMargin: Int = 0) {
+        val block = View(this).apply {
+            background = rounded(surfaceHigh, LinuxbrUiTokens.radiusSm)
+            alpha = 0.68f
+            scaleX = widthFraction
+            pivotX = 0f
+        }
+        parent.addView(block, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply { setMargins(0, topMargin, 0, 0) })
+    }
+
+    private fun setupColor(state: SetupSurfaceState): Int = when (state) {
+        SetupSurfaceState.READY -> success
+        SetupSurfaceState.IN_PROGRESS -> accent
+        SetupSurfaceState.RECOVERABLE_ERROR -> error
+        SetupSurfaceState.BLOCKED -> warning
     }
 
     private fun addButton(parent: LinearLayout, label: String, primary: Boolean = false, onClick: () -> Unit) {
@@ -573,7 +652,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 14f
             setTextColor(if (primary) Color.WHITE else accent)
-            background = rounded(if (primary) accent else surfaceHigh, 12)
+            contentDescription = label
+            background = rounded(if (primary) accent else surfaceHigh, LinuxbrUiTokens.radiusSm)
             setOnClickListener { onClick() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { setMargins(0, dp(10), 0, 0) })
     }

@@ -4,11 +4,31 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
+| 0.0.6 | Em preparação | Sistema visual, estados de produto e layouts expansíveis |
 | [0.0.5](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.5) | Release oficial | Auditoria de segurança, estabilidade e conformidade Android |
 | [0.0.4](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.4) | Release oficial | Bootstrap obrigatório, splash e modo imersivo |
 | [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
 | [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
 | [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## 0.0.6 — Em preparação
+
+### Alterado
+
+- A interface passou a usar tokens centralizados para superfícies, texto, ações, estados, espaçamento, raios e alvos de toque, reduzindo valores visuais duplicados.
+- O menu lateral substituiu o caractere decorativo de menu e a navegação textual por iconografia vetorial própria e rótulos acessíveis.
+- Hub, instalador, catálogo de versões e áreas sem dados receberam componentes reutilizáveis para status, skeleton, estado vazio, diagnóstico e recuperação.
+- A tela de Configurações agora reserva superfícies claramente identificadas para backup/restauração, perfil de desempenho e diagnóstico avançado, sem declarar essas funções como prontas antes de existirem fluxos associados.
+
+### Adicionado
+
+- Contrato puro de estado visual para o bootstrap, mapeando saúde real do runtime e operação persistida em estados pronto, em progresso, bloqueado e falha recuperável.
+- Documento de arquitetura de interface com IA, componentes, estados, acessibilidade e critérios de evolução.
+- Testes unitários para o mapeamento de estados de preparação e o catálogo de superfícies futuras.
+
+### A validar antes da publicação
+
+- Build, lint, testes Android e validação de assinatura do APK v0.0.6.
 
 ## [0.0.5] — 21 de agosto de 2026
 

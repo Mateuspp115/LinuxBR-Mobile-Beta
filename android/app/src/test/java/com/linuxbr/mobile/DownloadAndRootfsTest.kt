@@ -41,6 +41,9 @@ import com.linuxbr.mobile.runtime.RuntimeMaintenanceWorker
 import com.linuxbr.mobile.download.DownloadManager
 import com.linuxbr.mobile.download.GitHubReleaseResolver
 import com.linuxbr.mobile.download.ReleaseAsset
+import com.linuxbr.mobile.ui.FutureSurfaceCatalog
+import com.linuxbr.mobile.ui.SetupSurfaceState
+import com.linuxbr.mobile.ui.SetupSurfaceStateMapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -506,6 +509,27 @@ class DownloadAndRootfsTest {
         assertTrue(RuntimeBootstrapGate.canOpenHub(complete, true))
         assertFalse(RuntimeBootstrapGate.canOpenHub(complete, false))
         assertFalse(RuntimeBootstrapGate.canOpenHub(missingRootfs, true))
+    }
+
+    @Test
+    fun `superfície de preparação traduz estados reais do runtime para UI`() {
+        val complete = com.linuxbr.mobile.runtime.RuntimeHealth(true, true, true, true, "pronto")
+        val pending = com.linuxbr.mobile.runtime.RuntimeHealth(false, false, false, false, "PRoot ausente")
+        assertEquals(SetupSurfaceState.READY, SetupSurfaceStateMapper.resolve(complete, true, null).state)
+        assertEquals(SetupSurfaceState.BLOCKED, SetupSurfaceStateMapper.resolve(pending, false, null).state)
+
+        val inProgress = RuntimeOperationState("rootfs-debian", "debian-arm64", "arm64-v8a", RuntimeOperationStage.DOWNLOADING_ROOTFS, "Baixando", 20L, 100L)
+        val failed = inProgress.copy(stage = RuntimeOperationStage.FAILED, message = "Falha temporária")
+        assertEquals(SetupSurfaceState.IN_PROGRESS, SetupSurfaceStateMapper.resolve(pending, false, inProgress).state)
+        assertEquals(0.2f, SetupSurfaceStateMapper.resolve(pending, false, inProgress).progressFraction)
+        assertEquals(SetupSurfaceState.RECOVERABLE_ERROR, SetupSurfaceStateMapper.resolve(pending, false, failed).state)
+        assertTrue(SetupSurfaceStateMapper.resolve(pending, false, failed).canRetry)
+    }
+
+    @Test
+    fun `catálogo de superfícies futuras mantém áreas de produto identificáveis`() {
+        assertEquals(setOf("backup-restore", "performance-profile", "runtime-diagnostics"), FutureSurfaceCatalog.environmentOperations.map { it.id }.toSet())
+        assertTrue(FutureSurfaceCatalog.environmentOperations.all { it.title.isNotBlank() && it.description.isNotBlank() })
     }
 
     @Test
