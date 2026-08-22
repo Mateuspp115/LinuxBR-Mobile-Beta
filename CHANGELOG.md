@@ -1,0 +1,105 @@
+# Changelog — LinuxBR Mobile
+
+Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**. O aplicativo não incorpora PRoot, rootfs, drivers, desktops ou runtimes pesados no APK; tais componentes são adquiridos sob demanda a partir de fontes externas verificáveis.
+
+| Versão | Situação | Destaque |
+|---|---|---|
+| [0.0.5](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.5) | Release oficial | Auditoria de segurança, estabilidade e conformidade Android |
+| [0.0.4](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.4) | Release oficial | Bootstrap obrigatório, splash e modo imersivo |
+| [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
+| [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
+| [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## [0.0.5] — 21 de agosto de 2026
+
+### Corrigido
+
+- A declaração `screenOrientation` foi movida para o elemento `activity` do manifest, eliminando a estrutura inválida que poderia interromper o processamento de recursos Android.
+- A captura de áudio em `AndroidLinuxBridge.recordWav()` passou a verificar explicitamente a permissão `RECORD_AUDIO` e a liberar `AudioRecord` em bloco `finally`.
+- O acesso ao hub não confia mais apenas no indicador persistido de bootstrap: PRoot, rootfs e o perfil gráfico são revalidados sempre que o hub é aberto.
+- O ícone recebeu fallback bitmap para resolução de recursos e o ícone adaptativo passou a declarar a camada monocromática.
+
+### Alterado
+
+- As referências Android depreciadas foram migradas para APIs suportadas: ABI por `Build.SUPPORTED_ABIS`, seletor de documentos por `registerForActivityResult(OpenDocument)` e controle moderno de barras do sistema.
+- Foram adicionadas regras de backup e extração de dados para Android 12 ou superior, preservando a separação de arquivos de runtime do backup comum.
+- Recursos e permissões sem consumidores foram removidos; os recursos de cor foram reduzidos aos tokens efetivamente utilizados.
+- A configuração Gradle passou a suprimir apenas os avisos de compatibilidade necessários para manter SDK 35 e Android Gradle Plugin 8.5.2, sem atualização incompatível de dependências AndroidX.
+
+### Validado
+
+- A suíte unitária contém **49 testes aprovados** e ganhou regressão para o bloqueio de bootstrap persistido.
+- A análise lint terminou com **0 erros e 0 avisos**.
+- O APK release foi recompilado, assinado e verificado com esquemas de assinatura APK **v2 e v3**.
+- A release inclui APK release, APK debug, código-fonte, relatório de auditoria, logs e checksums SHA-256.
+
+## [0.0.4] — 21 de agosto de 2026
+
+### Adicionado
+
+- Splash adaptativa com logo centralizada via Coil, estrelas azuis e carregamento antecipado de dados não críticos.
+- Fluxo obrigatório de bootstrap para baixar e preparar PRoot, rootfs e perfil gráfico padrão antes de liberar o hub.
+- Indicação de nome, tamanho, percentual e estado dos downloads quando a origem fornece o tamanho do arquivo.
+
+### Alterado
+
+- A atividade principal passou a operar em paisagem imersiva, ocultando barras do sistema durante o uso.
+- O ícone adaptativo recebeu margem segura para evitar o corte visual do símbolo na máscara de launcher.
+
+### Validado
+
+- Foram concluídos 48 testes unitários e as builds debug/release assinadas foram publicadas com fontes, ativos e checksums.
+
+## [0.0.3] — 21 de agosto de 2026
+
+### Adicionado
+
+- Interface anterior substituída por hub em paisagem com menu lateral deslizável e áreas de Aplicativos, Linux, Configurações e instalação do sistema.
+- Catálogo de drivers e runtimes com versões separadas, resolução por GitHub Releases e aquisição sob demanda.
+- Tela de preparação inicial do sistema com progresso persistente para PRoot e perfil Linux essencial.
+- Filtro de aplicativos por compatibilidade das configurações do ambiente ativo.
+
+### Corrigido
+
+- O enquadramento da logo foi ajustado para exibir o desenho por inteiro no cabeçalho e no ícone adaptativo.
+
+### Validado
+
+- Foram aprovados 48 testes unitários, e os APKs debug e release assinados foram entregues como release oficial com fonte, ativos e checksums.
+
+## [0.0.2] — 21 de agosto de 2026
+
+### Alterado
+
+- A logo fornecida foi otimizada para PNG de 1080 × 1080, mantendo transparência e aplicação visual com Coil.
+- A versão do aplicativo foi atualizada para `versionCode 2` e `versionName 0.0.2`.
+
+### Validado
+
+- Foram aprovados 46 testes unitários e gerados APKs debug e release com assinatura validada nos esquemas v2 e v3.
+- A publicação foi convertida de pré-release para release oficial e recebeu código-fonte, ativos, logs e checksums.
+
+## [0.0.1-beta] — 21 de agosto de 2026
+
+### Adicionado
+
+- Base do aplicativo Android nativo para preparar ambientes Linux ARM64 em Android sem embutir componentes pesados no APK.
+- Diagnóstico local de ABI, CPU, RAM, GPU, OpenGL ES e Vulkan, sem recursos de IA ou LLM.
+- Catálogo externo de distribuições, resolução de GitHub Releases, download HTTPS seguro e importação de rootfs por arquivo ou URL.
+- Instalação e validação de PRoot por ABI, extração de rootfs `tar`, `tar.gz`, `tar.xz` e `zip` com proteção contra path traversal, além de rejeição explícita de formatos não suportados.
+- Sessões PRoot com `HOME`, `PATH`, armazenamento compartilhado e testes de saúde de shell.
+- Estado persistido de ambiente, orquestrador de instalação, workers de manutenção, backup/restauração/rollback e diagnósticos locais de compatibilidade.
+- Integração verificável com Termux:X11 e documentação dos pré-requisitos e limites de Box64, Box86 e FEX.
+
+### Segurança
+
+- O download de PRoot passou a exigir checksum SHA-256 e a validar redirecionamentos HTTPS.
+- A seleção de binário bloqueia fallback de ABI inseguro e a extração de rootfs trata caminhos maliciosos.
+
+### Validado
+
+- O pipeline inicial foi testado com builds debug/release, testes unitários, assinatura de APK e publicação de artefatos com checksums.
+
+---
+
+Para baixar uma versão, consulte a página de [releases do LinuxBR Mobile](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases).

@@ -63,3 +63,4 @@
 - [x] Remover aviso de compatibilidade do Compile SDK e a API de tar depreciada nos testes
 - [x] Executar lint em configuração de memória estável e corrigir todos os achados confirmados
 - [x] Revalidar PRoot, rootfs, armazenamento e perfil gráfico antes de liberar o hub após reinício ou estado persistido antigo
+- [x] Criar, versionar e publicar CHANGELOG.md com o histórico de todas as versões e anexá-lo à release oficial atual
