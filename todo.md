@@ -78,9 +78,9 @@
 - [x] Criar painel LinuxBR de testes executáveis no aparelho para Crash Guard, logs, bootstrap, PRoot, rootfs, gráficos, X11, áudio, input e compatibilidade
 - [x] Implementar manifesto de componentes híbridos com origem, licença, ABI, hash, estado instalado e política de atualização
 - [x] Adicionar drivers padrão apenas após verificar origem e distribuição, com catálogo Turnip de versão equilibrada e versão atual pré-preparadas; demais versões sob demanda
-- [ ] Atualizar build, testes, changelog, APK assinado, fontes, ativos e release oficial da próxima versão
-- [ ] Publicar a release oficial v0.0.8 no GitHub com APK assinado, fonte, changelog, notas, relatórios, logs e checksums
-- [ ] Verificar a release v0.0.8 publicada e todos os ativos enviados antes do checkpoint
+- [x] Atualizar build, testes, changelog, APK assinado, fontes, ativos e release oficial da próxima versão
+- [x] Publicar a release oficial v0.0.8 no GitHub com APK assinado, fonte, changelog, notas, relatórios, logs e checksums
+- [x] Verificar a release v0.0.8 publicada e todos os ativos enviados antes do checkpoint
 - [x] Adicionar ao painel verificações executáveis de backend gráfico, arquivos Turnip/ICD no rootfs e estado do desktop
 - [x] Implementar catálogo persistido de componentes híbridos com origem, licença, ABI, hashes, estado instalado e política de atualização
 - [x] Cobrir em testes unitários o catálogo persistido e as verificações gráficas e de desktop
