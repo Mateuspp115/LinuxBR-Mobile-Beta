@@ -1,4 +1,4 @@
-# Project TODO — LinuxBR Mobile v0.0.5
+# Project TODO — LinuxBR Mobile v0.0.6
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
