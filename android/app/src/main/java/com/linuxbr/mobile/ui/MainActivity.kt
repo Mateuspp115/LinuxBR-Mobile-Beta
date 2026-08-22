@@ -122,7 +122,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         runCatching {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            enterImmersiveLandscape()
             diagnostics = DeviceDiagnosticsReader.read(this)
             downloads = DownloadManager(this)
             releases = GitHubReleaseResolver()
@@ -151,7 +150,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        terminalManager.closeAll()
+        if (::terminalManager.isInitialized) terminalManager.closeAll()
         super.onDestroy()
     }
 
@@ -894,14 +893,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterImmersiveLandscape() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val decor = window.decorView ?: return
+        if (!decor.isAttachedToWindow) return
+        @Suppress("DEPRECATION")
+        decor.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.let { controller ->
+            decor.windowInsetsController?.let { controller ->
                 controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         }
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
     }
 
     private fun currentCompatibility(): HubCompatibility = HubCompatibility(

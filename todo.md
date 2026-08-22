@@ -1,4 +1,4 @@
-# Project TODO — LinuxBR Mobile v0.0.8
+# Project TODO — LinuxBR Mobile v0.0.9
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
@@ -85,3 +85,8 @@
 - [x] Implementar catálogo persistido de componentes híbridos com origem, licença, ABI, hashes, estado instalado e política de atualização
 - [x] Cobrir em testes unitários o catálogo persistido e as verificações gráficas e de desktop
 - [x] Cobrir HybridComponentStateStore para instalação, invalidação, consulta de estado e isolamento por ambiente/rootfs
+- [x] Corrigir o crash Android 15 de WindowInsets na abertura e a destruição da atividade sem terminal inicializado
+- [x] Empacotar um rootfs Linux ARM padrão compacto com origem, licença, hash e extração segura para a primeira execução
+- [x] Integrar o rootfs padrão ao bootstrap persistente, mantendo drivers e distribuições alternativas sob demanda
+- [ ] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção no aparelho
+- [x] Adicionar NOTICE/licença/atribuição verificável do Alpine ao APK e confirmar automaticamente sua presença junto ao rootfs e checksum

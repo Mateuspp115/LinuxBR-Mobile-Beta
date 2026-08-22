@@ -4,6 +4,7 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
+| [0.0.9](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.9) | Release oficial | Correção de abertura Android 15 e Alpine ARM64 padrão incluído |
 | [0.0.8](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.8) | Release oficial | Painel de testes no aparelho e drivers Turnip híbridos por ABI/GPU |
 | [0.0.7](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.7) | Release oficial | Recuperação de falhas, logs persistentes e bootstrap híbrido com PRoot empacotado |
 | 0.0.6 | Em preparação | Sistema visual, estados de produto e layouts expansíveis |
@@ -12,6 +13,23 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 | [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
 | [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
 | [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## [0.0.9] — 22 de agosto de 2026
+
+### Corrigido
+
+- Corrigida a chamada de modo imersivo durante `onCreate` que poderia acessar o `WindowInsetsController` antes da janela estar pronta no Android 15.
+- Corrigido o encerramento da `MainActivity` quando a falha inicial acontecia antes de `TerminalSessionManager` ser inicializado.
+
+### Adicionado
+
+- Incluído o minirootfs oficial **Alpine Linux 3.24.1 aarch64** como ambiente Linux ARM padrão da primeira execução, validado pelo SHA-256 oficial antes da extração atômica.
+- O bootstrap agora prepara PRoot e o Alpine ARM64 incluídos, ativa o ambiente persistido e somente deixa drivers, outros runtimes e distribuições alternativas como escolhas sob demanda.
+
+### Verificado
+
+- APK release contém `linuxbr_bootstrap.zip`, `linuxbr_drivers.zip`, o rootfs Alpine compactado e o arquivo de checksum correspondente.
+- APK release assinado e verificado nos esquemas v2 e v3; testes e lint foram concluídos antes da publicação.
 
 ## [0.0.7] — 22 de agosto de 2026
 

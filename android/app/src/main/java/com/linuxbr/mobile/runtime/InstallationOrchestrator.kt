@@ -166,14 +166,22 @@ class InstallationOrchestrator(
             publish(operationId, null, abi, RuntimeOperationStage.EXTRACTING_BUNDLE, progress.message, onProgress, null, progress.completedBytes, progress.totalBytes)
         }) {
             is BundledBootstrapResult.Success -> {
+                publish(operationId, BundledDefaultRootfsManager.ENVIRONMENT_ID, abi, RuntimeOperationStage.EXTRACTING_ROOTFS, "Preparando o ambiente Linux ARM padrão incluído.", onProgress)
+                val rootfs = when (val rootfsResult = BundledDefaultRootfsManager(prootRuntimeManagerContext(), rootfsManager).install(abi) { progress ->
+                    publish(operationId, BundledDefaultRootfsManager.ENVIRONMENT_ID, abi, RuntimeOperationStage.EXTRACTING_ROOTFS, progress.message, onProgress, null, progress.copiedBytes, progress.totalBytes)
+                }) {
+                    is BundledRootfsResult.Success -> rootfsResult.rootfs
+                    is BundledRootfsResult.Failure -> return fail(operationId, BundledDefaultRootfsManager.ENVIRONMENT_ID, abi, rootfsResult.message, false, onProgress)
+                }
+                environmentStateStore.save(rootfs)
                 val health = RuntimeHealthEngine.assess(
                     prootRuntimeManager.installed(),
-                    null,
-                    environmentStateStore.load()?.id,
+                    rootfs,
+                    rootfs.id,
                     sharedStorageBridge.sourceDirectory(),
                 )
-                publish(operationId, null, abi, RuntimeOperationStage.READY, "PRoot do pacote essencial validado. O rootfs Linux será preparado na próxima etapa.", onProgress)
-                RuntimeInstallationResult.Success(null, health)
+                publish(operationId, rootfs.id, abi, RuntimeOperationStage.READY, "PRoot e Alpine ARM64 incluídos foram preparados.", onProgress)
+                RuntimeInstallationResult.Success(rootfs, health)
             }
             is BundledBootstrapResult.Failure -> fail(operationId, null, abi, result.message, false, onProgress)
         }

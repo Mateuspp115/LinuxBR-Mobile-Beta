@@ -694,4 +694,14 @@ class DownloadAndRootfsTest {
 
         assertEquals("turnip-vulkan-arm64.zip", selected?.name)
     }
+
+    @Test
+    fun `rootfs padrão Alpine ARM64 possui contrato de bundle rastreável`() {
+        val alpine = requireNotNull(HybridComponentCatalog.find("alpine-arm64"))
+        assertEquals(com.linuxbr.mobile.runtime.BundledDefaultRootfsManager.VERSION, alpine.version)
+        assertEquals(ComponentDelivery.BUNDLED, alpine.delivery)
+        assertEquals(com.linuxbr.mobile.runtime.BundledDefaultRootfsManager.EXPECTED_SHA256, alpine.sha256)
+        assertEquals(setOf("arm64-v8a"), alpine.supportedAbis)
+        assertTrue(alpine.sourceUrl.startsWith("https://dl-cdn.alpinelinux.org/"))
+    }
 }
