@@ -34,6 +34,8 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import coil.load
+import coil.size.Precision
+import coil.size.Scale
 import com.linuxbr.mobile.R
 import com.linuxbr.mobile.BuildConfig
 import com.linuxbr.mobile.diagnostics.AppCrashJournal
@@ -184,20 +186,23 @@ class MainActivity : AppCompatActivity() {
         }
         val logo = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = false
+            adjustViewBounds = true
             contentDescription = "Logo LinuxBR Mobile centralizada"
-            background = rounded(if (darkMode) LinuxbrUiTokens.surfaceHigh else Color.rgb(235, 238, 248), LinuxbrUiTokens.radiusLg)
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            load(R.drawable.linuxbr_mobile_logo) {
+            background = null
+            setPadding(0, 0, 0, 0)
+            load(R.drawable.linuxbr_mobile_logo_transparent) {
                 crossfade(false)
-                placeholder(R.drawable.linuxbr_mobile_logo)
-                error(R.drawable.linuxbr_mobile_logo)
+                size(dp(216))
+                precision(Precision.EXACT)
+                scale(Scale.FIT)
+                placeholder(R.drawable.linuxbr_mobile_logo_transparent)
+                error(R.drawable.linuxbr_mobile_logo_transparent)
                 allowHardware(false)
             }
             alpha = 0f
             animate().alpha(1f).setDuration(380L).setStartDelay(130L).start()
         }
-        root.addView(logo, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER))
+        root.addView(logo, FrameLayout.LayoutParams(dp(216), dp(216), Gravity.CENTER))
         root.addView(label("LinuxBR Mobile", 19f, if (darkMode) text else background).apply { typeface = Typeface.DEFAULT_BOLD }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply { bottomMargin = dp(44) })
         setContentView(root)
         lifecycleScope.launch {
@@ -760,7 +765,15 @@ class MainActivity : AppCompatActivity() {
         scaleType = ImageView.ScaleType.FIT_CENTER
         adjustViewBounds = true
         contentDescription = "Logo LinuxBR Mobile completa"
-        load(R.drawable.linuxbr_mobile_logo) { crossfade(160); placeholder(R.drawable.linuxbr_logo_frame); error(R.drawable.linuxbr_logo_frame) }
+        background = null
+        load(R.drawable.linuxbr_mobile_logo_transparent) {
+            crossfade(160)
+            size(size)
+            precision(Precision.EXACT)
+            scale(Scale.FIT)
+            placeholder(R.drawable.linuxbr_mobile_logo_transparent)
+            error(R.drawable.linuxbr_mobile_logo_transparent)
+        }
         setPadding(0, 0, 0, 0)
     }
 

@@ -4,6 +4,7 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 
 | Versão | Situação | Destaque |
 |---|---|---|
+| [0.0.10](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.10) | Release oficial | PRoot executável em biblioteca nativa e logo Coil transparente |
 | [0.0.9](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.9) | Release oficial | Correção de abertura Android 15 e Alpine ARM64 padrão incluído |
 | [0.0.8](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.8) | Release oficial | Painel de testes no aparelho e drivers Turnip híbridos por ABI/GPU |
 | [0.0.7](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.7) | Release oficial | Recuperação de falhas, logs persistentes e bootstrap híbrido com PRoot empacotado |
@@ -13,6 +14,18 @@ Este documento registra as mudanças relevantes publicadas no **LinuxBR Mobile**
 | [0.0.3](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.3) | Release oficial | Hub em paisagem, catálogo e instalação inicial |
 | [0.0.2](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.2) | Release oficial | Logo otimizada e artefatos assinados |
 | [0.0.1-beta](https://github.com/Mateuspp115/LinuxBR-Mobile-Beta/releases/tag/v0.0.1-beta) | Pré-release | Fundação funcional do runtime Linux sob demanda |
+
+## [0.0.10] — 22 de agosto de 2026
+
+### Corrigido
+
+- Corrigido o bootstrap que extraía PRoot para `filesDir`, local que o Android 15 do aparelho reportou como não executável (`error=13, Permission denied`). O PRoot incluído agora é entregue em `nativeLibraryDir` como biblioteca nativa por ABI e é verificado pelo mesmo SHA-256 confiável antes do smoke test.
+- Corrigido o carregamento visual da marca: splash, cabeçalho e menu usam PNG transparente com `FIT_CENTER`, tamanho exato e escala `FIT` do Coil. O fundo próprio da logo foi removido para não destoar das superfícies do aplicativo.
+
+### Verificado
+
+- O APK contém `liblinuxbr_proot.so` nas ABIs ARM64, ARMv7, x86 e x86_64. O binário ARM64 empacotado confere com o hash confiável de PRoot.
+- A tabela de recursos do APK contém `drawable/linuxbr_mobile_logo_transparent`.
 
 ## [0.0.9] — 22 de agosto de 2026
 

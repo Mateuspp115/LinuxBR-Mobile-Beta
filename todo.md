@@ -1,4 +1,4 @@
-# Project TODO — LinuxBR Mobile v0.0.9
+# Project TODO — LinuxBR Mobile v0.0.10
 
 - [x] Corrigir o planejamento: diferenciar telas e catálogos de runtime Linux realmente funcional
 - [x] Alterar a versão do aplicativo para 0.0.1
@@ -90,3 +90,7 @@
 - [x] Integrar o rootfs padrão ao bootstrap persistente, mantendo drivers e distribuições alternativas sob demanda
 - [x] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção no aparelho
 - [x] Adicionar NOTICE/licença/atribuição verificável do Alpine ao APK e confirmar automaticamente sua presença junto ao rootfs e checksum
+- [ ] Corrigir a execução negada do PRoot em Android 15 e validar a preparação real do ambiente padrão
+- [x] Remover o fundo destoante da logo, preservar transparência e configurar Coil com escala apropriada no splash, cabeçalho e instalador
+- [ ] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção de execução e logo
+- [ ] Cobrir em testes o caminho nativo do PRoot e validar no aparelho o bootstrap PRoot + Alpine ARM64 sem Permission denied

@@ -1,6 +1,7 @@
 package com.linuxbr.mobile.runtime
 
 import android.content.Context
+import android.os.Build
 import com.linuxbr.mobile.download.DownloadProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,7 @@ sealed interface ProotInstallResult {
 /** Baixa PRoot somente quando necessário e verifica HTTPS, hash, ELF e arquitetura antes de habilitá-lo. */
 class ProotRuntimeManager(private val context: Context) {
     private val runtimeDir = File(context.filesDir, "linuxbr/runtime").apply { mkdirs() }
+    private val metadataFile = File(runtimeDir, "proot.properties")
 
     internal fun contextForBootstrap(): Context = context
 
@@ -40,13 +42,16 @@ class ProotRuntimeManager(private val context: Context) {
             "x86" -> "d037bd16c948fcfc14271684b08c6660e8f08b55487a63a752a657f9fee68461"
             else -> null
         }
+
+        internal fun prefersNativeBundledRuntime(deviceAbis: Array<String>?, requestedAbi: String): Boolean =
+            deviceAbis?.firstOrNull() == requestedAbi
     }
 
     fun installed(): ProotRuntime? {
-        val binary = File(runtimeDir, "proot")
-        val metadata = File(runtimeDir, "proot.properties")
-        if (!binary.isFile || !binary.canExecute() || !metadata.isFile) return null
-        val fields = metadata.readLines().mapNotNull { it.split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { pair -> pair[0] to pair[1] } }.toMap()
+        if (!metadataFile.isFile) return null
+        val fields = metadataFile.readLines().mapNotNull { it.split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { pair -> pair[0] to pair[1] } }.toMap()
+        val binary = nativeBundledBinary(fields["abi"] ?: return null) ?: File(runtimeDir, "proot")
+        if (!binary.isFile || !binary.canExecute()) return null
         return ProotRuntime(binary, fields["abi"] ?: "unknown", fields["sha256"] ?: "", fields["verified"] == "true")
     }
 
@@ -61,6 +66,7 @@ class ProotRuntimeManager(private val context: Context) {
         if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) return@withContext ProotInstallResult.Failure("PRoot deve usar uma fonte HTTPS")
         val expectedHash = expectedSha256 ?: trustedSha256For(abi)
             ?: return@withContext ProotInstallResult.Failure("Não existe hash confiável registrado para esta ABI")
+        bundledNativeRuntime(abi, expectedHash)?.let { return@withContext it }
         val temporary = File(runtimeDir, "proot.part")
         val binary = File(runtimeDir, "proot")
         val connection = runCatching { openSecureConnection(uri) }
@@ -89,7 +95,7 @@ class ProotRuntimeManager(private val context: Context) {
                 val process = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start()
                 process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
             }.getOrDefault(false)
-            File(runtimeDir, "proot.properties").writeText("abi=$abi\nsha256=$hash\nverified=$smoke\nsource=$sourceUrl\n")
+            metadataFile.writeText("abi=$abi\nsha256=$hash\nverified=$smoke\nsource=$sourceUrl\n")
             if (!smoke) return@withContext ProotInstallResult.Failure("PRoot foi baixado, mas falhou no teste de execução")
             ProotInstallResult.Success(ProotRuntime(binary, abi, hash, true))
         } catch (error: Exception) {
@@ -104,6 +110,7 @@ class ProotRuntimeManager(private val context: Context) {
         if (!source.isFile || !isExpectedElf(source, abi)) return ProotInstallResult.Failure("O PRoot empacotado não é um ELF compatível com $abi.")
         val hash = sha256(source)
         if (!hash.equals(expectedSha256, true)) return ProotInstallResult.Failure("Checksum do PRoot empacotado não confere.")
+        bundledNativeRuntime(abi, expectedSha256)?.let { return it }
         val binary = File(runtimeDir, "proot")
         val temporary = File(runtimeDir, "proot.bundled.part")
         return runCatching {
@@ -113,12 +120,33 @@ class ProotRuntimeManager(private val context: Context) {
             val smoke = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start().let { process ->
                 process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
             }
-            File(runtimeDir, "proot.properties").writeText("abi=$abi\nsha256=$hash\nverified=$smoke\nsource=bundled\n")
+            metadataFile.writeText("abi=$abi\nsha256=$hash\nverified=$smoke\nsource=bundled-files-fallback\n")
             if (!smoke) ProotInstallResult.Failure("PRoot empacotado falhou no teste de execução.") else ProotInstallResult.Success(ProotRuntime(binary, abi, hash, true))
         }.getOrElse { error ->
             temporary.delete()
             ProotInstallResult.Failure(error.message ?: "Falha ao instalar PRoot empacotado.")
         }
+    }
+
+    /** Android 15 pode montar filesDir como noexec; o bundle acompanha o PRoot como biblioteca nativa executável. */
+    private fun nativeBundledBinary(abi: String): File? {
+        val deviceAbi = runCatching { Build.SUPPORTED_ABIS?.firstOrNull() }.getOrNull() ?: return null
+        if (!prefersNativeBundledRuntime(arrayOf(deviceAbi), abi)) return null
+        val libraryDirectory = runCatching { context.applicationInfo.nativeLibraryDir }.getOrNull() ?: return null
+        return File(libraryDirectory, "liblinuxbr_proot.so").takeIf(File::isFile)
+    }
+
+    private fun bundledNativeRuntime(abi: String, expectedHash: String): ProotInstallResult? {
+        val binary = nativeBundledBinary(abi) ?: return null
+        val actualHash = sha256(binary)
+        if (!actualHash.equals(expectedHash, true)) return ProotInstallResult.Failure("O PRoot nativo incluído não confere com o hash confiável para $abi.")
+        val smoke = runCatching {
+            val process = ProcessBuilder(binary.absolutePath, "--version").redirectErrorStream(true).start()
+            process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
+        }.getOrDefault(false)
+        metadataFile.writeText("abi=$abi\nsha256=$actualHash\nverified=$smoke\nsource=bundled-native-library\n")
+        return if (smoke) ProotInstallResult.Success(ProotRuntime(binary, abi, actualHash, true))
+        else ProotInstallResult.Failure("O PRoot nativo incluído não passou no smoke test para $abi.")
     }
 
     private fun openSecureConnection(initial: URI): HttpURLConnection {

@@ -704,4 +704,12 @@ class DownloadAndRootfsTest {
         assertEquals(setOf("arm64-v8a"), alpine.supportedAbis)
         assertTrue(alpine.sourceUrl.startsWith("https://dl-cdn.alpinelinux.org/"))
     }
+
+    @Test
+    fun `bootstrap prefere PRoot nativo somente para a ABI principal do aparelho`() {
+        assertTrue(com.linuxbr.mobile.runtime.ProotRuntimeManager.prefersNativeBundledRuntime(arrayOf("arm64-v8a", "armeabi-v7a"), "arm64-v8a"))
+        assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.prefersNativeBundledRuntime(arrayOf("arm64-v8a", "armeabi-v7a"), "armeabi-v7a"))
+        assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.prefersNativeBundledRuntime(emptyArray(), "arm64-v8a"))
+        assertFalse(com.linuxbr.mobile.runtime.ProotRuntimeManager.prefersNativeBundledRuntime(null, "arm64-v8a"))
+    }
 }
