@@ -88,5 +88,5 @@
 - [x] Corrigir o crash Android 15 de WindowInsets na abertura e a destruição da atividade sem terminal inicializado
 - [x] Empacotar um rootfs Linux ARM padrão compacto com origem, licença, hash e extração segura para a primeira execução
 - [x] Integrar o rootfs padrão ao bootstrap persistente, mantendo drivers e distribuições alternativas sob demanda
-- [ ] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção no aparelho
+- [x] Atualizar testes, changelog, APK assinado, fonte, ativos e release oficial após a correção no aparelho
 - [x] Adicionar NOTICE/licença/atribuição verificável do Alpine ao APK e confirmar automaticamente sua presença junto ao rootfs e checksum
